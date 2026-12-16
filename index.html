@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no,maximum-scale=1">
 <title>まちのデイサービス</title>
 <meta name="claude:search" content="デイサービス経営シミュレーションゲーム。難易度・経営スタイルを選んで施設を育てる本格ターン制経営ゲーム。毎月の受け入れ依頼選択、スタッフ管理、収支報告、ステージ昇格のシステムを備える。タイクーン、経営ゲーム。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -25,7 +25,7 @@
   --body:'BIZ UDPGothic','Hiragino Sans','Yu Gothic','Noto Sans JP',sans-serif;
   color-scheme:light;
 }
-*{box-sizing:border-box}
+*{box-sizing:border-box;touch-action:manipulation}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.55;-webkit-text-size-adjust:100%}
 #app{max-width:520px;margin:0 auto;padding:0 16px 230px}
@@ -270,9 +270,15 @@ button:focus-visible{outline:3px solid var(--warm);outline-offset:2px}
 <div id="app"></div>
 <script>
 // ===== バージョン管理 =====
-const GAME_VERSION = '2.2.0';
+const GAME_VERSION = '2.3.0';
 const CHANGELOG = [
-  { version:'1.9.1', date:'2026年12月', label:'🆕 最新', items:[
+  { version:'2.3.0', date:'2026年12月', label:'🆕 最新', items:[
+    '🎁 福利厚生システムを追加（ステージ3で解放・9項目のON/OFF）',
+    '👥 現場タブにスタッフ管理・福利厚生のサブタブを追加',
+    '📱 ダブルタップズームを無効化（スマホ操作が快適に）',
+    '🔄 ゲーム起動時に自動で最新版に更新されるようになった',
+  ]},
+  { version:'1.9.1', date:'2026年12月', label:'', items:[
     '📖 スタート画面に子ども向けゲーム説明を追加（タップで開閉できる）',
     '🗺️ ステージを5→8に拡張（将来さらに増やせる設計）',
     '🎉 ステージ昇格時にフレーバーテキストを追加',
@@ -324,6 +330,67 @@ const CHANGELOG = [
     '🧓 利用者ごとの性格・家族タイプ・趣味・健康状態の個別管理',
   ]},
 ];
+
+// ===== 自動更新システム =====
+(function(){
+  const LS_KEY = 'dayservice_updated_to';
+  const updated = localStorage.getItem(LS_KEY);
+  if(updated && updated !== GAME_VERSION){
+    // バージョンが変わっていたら通知フラグをセット
+    localStorage.setItem(LS_KEY, GAME_VERSION);
+  }
+
+  // 起動時にGitHubから最新バージョンをフェッチして比較
+  async function checkUpdate(){
+    try{
+      const r = await fetch(location.href + '?_=' + Date.now(), {cache:'no-store'});
+      const html = await r.text();
+      const m = html.match(/const GAME_VERSION\s*=\s*'([^']+)'/);
+      if(m && m[1] !== GAME_VERSION){
+        localStorage.setItem('dayservice_pending_version', m[1]);
+        location.reload(true);
+      } else {
+        // バージョン同じ→更新なし
+        localStorage.removeItem('dayservice_pending_version');
+      }
+    }catch(e){}
+  }
+
+  // 前回リロードで更新されていたら表示フラグをセット
+  const pendingVer = localStorage.getItem('dayservice_pending_version');
+  if(pendingVer === GAME_VERSION){
+    localStorage.removeItem('dayservice_pending_version');
+    localStorage.setItem('dayservice_show_update', '1');
+  }
+
+  // ページロード後に更新チェック（3秒後で描画に影響しない）
+  window.addEventListener('load', ()=>setTimeout(checkUpdate, 3000));
+})();
+
+function showUpdateScreen(){
+  const flag = localStorage.getItem('dayservice_show_update');
+  if(!flag) return;
+  localStorage.removeItem('dayservice_show_update');
+  const latest = CHANGELOG[0];
+  const el = document.createElement('div');
+  el.id = 'update-screen';
+  el.style.cssText = 'position:fixed;inset:0;z-index:999;background:linear-gradient(145deg,#1e1b4b,#312e81);display:flex;align-items:center;justify-content:center;padding:20px;animation:fadeIn .4s ease';
+  el.innerHTML = `
+    <div style="max-width:400px;width:100%;text-align:center">
+      <div style="font-size:52px;margin-bottom:8px">🎉</div>
+      <div style="color:#a5b4fc;font-size:13px;font-weight:700;letter-spacing:.1em;margin-bottom:4px">アップデート完了</div>
+      <div style="color:#fff;font-size:28px;font-weight:700;font-family:var(--disp);margin-bottom:4px">v${GAME_VERSION}</div>
+      <div style="color:#c7d2fe;font-size:12px;margin-bottom:20px">${latest.date}</div>
+      <div style="background:rgba(255,255,255,.1);border-radius:14px;padding:16px 18px;margin-bottom:20px;text-align:left">
+        <div style="color:#a5b4fc;font-size:11px;font-weight:700;margin-bottom:8px;letter-spacing:.05em">📋 アップデート内容</div>
+        ${latest.items.map(it=>`<div style="color:#e0e7ff;font-size:14px;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.1);line-height:1.5">${it}</div>`).join('')}
+      </div>
+      <button onclick="document.getElementById('update-screen').remove()" style="background:#6366f1;color:#fff;border:0;border-radius:12px;padding:14px 40px;font-size:16px;font-weight:700;font-family:var(--disp);cursor:pointer;box-shadow:0 4px 20px rgba(99,102,241,.5)">
+        さっそく遊ぶ ▶
+      </button>
+    </div>`;
+  document.body.appendChild(el);
+}
 
 // ===== 定数（すべて仮値。テストプレイで調整する） =====
 // 令和6年改定 通所介護費（7〜8時間帯・1単位≈10.5円・月20回〔週5日〕ベース）
@@ -2270,9 +2337,9 @@ function nextMonth() {
 
   S.month++;
 
-  // 保存リマインド（10か月ごと）
+  // 保存リマインド（6か月ごと）
   S.monthsSinceExport = (S.monthsSinceExport||0) + 1;
-  if(S.monthsSinceExport >= 10) {
+  if(S.monthsSinceExport >= 6) {
     setTimeout(()=>showBigNotice({
       emoji:'💾',
       title:'セーブを忘れずに！',
@@ -2788,7 +2855,7 @@ function fresh(name, difficulty, style, district) {
     foreignStaffMonths: 0,  // 外国人スタッフ習熟カウンタ
     hiredStaff: [],         // 個別採用スタッフ記録
     nojimaBonus: 0,         // ノジマ トモヒロ 増収ボーナス残月数
-    monthsSinceExport: 0,  // 書き出しから何か月経過したか（10で保存リマインド）
+    monthsSinceExport: 0,  // 書き出しから何か月経過したか（6で保存リマインド）
     jobBoard: null,         // 求人ボード（現在の候補リスト）
     mAndA: [],              // 買収済みM&Aリスト [{id, label, monthlyInc, capBonus}]
     currentMnaOffers: [],   // 今月のM&A候補（最大2件）
@@ -5183,6 +5250,8 @@ const start=d=>{
   render();
 };
 window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+// 更新通知を表示（起動直後に）
+setTimeout(showUpdateScreen, 400);
 </script>
 </body>
 </html>
