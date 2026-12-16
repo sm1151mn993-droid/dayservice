@@ -279,9 +279,14 @@ button:focus-visible{outline:3px solid var(--warm);outline-offset:2px}
 <div id="app"></div>
 <script>
 // ===== バージョン管理 =====
-const GAME_VERSION = '2.8.0';
+const GAME_VERSION = '2.9.0';
 const CHANGELOG = [
-  { version:'2.8.0', date:'2026年12月', label:'🆕 最新', items:[
+  { version:'2.9.0', date:'2026年12月', label:'🆕 最新', items:[
+    '😂 爆笑イベント4本追加（コンビニ脱走・シフト読み違え・最年長決定戦・伝説のビンゴ）',
+    '🎂 誕生日イベント追加：誕生月に自動で誕生日会が開かれ満足度UP',
+    '🏷️ 利用者カードに誕生月・今月誕生日バッジを表示',
+  ]},
+  { version:'2.8.0', date:'2026年12月', label:'', items:[
     '📠 月末の実績作成・国保連ファックス送付を再現（毎月自動処理）',
     '⚠️ 返戻リスク追加：記載ミスで来月収益の一部が遅延することがある',
     '💻 設備タブにPC請求ソフト（30万円）を追加：返戻リスクを5%→1%に激減',
@@ -1251,6 +1256,41 @@ const EVENTS = [
       setTimeout(()=>showBigNotice({emoji:'💰',title:'横領が発覚しました',sub:`${method} -${amount}万円<br>監査リスクが上昇しています。`,type:'danger',duration:5500}),300);
     }
   },
+
+  // ===== 爆笑ハプニング追加 =====
+  { id:'konbini_runaway', prob:0.04, good:false, text:'',
+    fn:s=>{
+      const nm=s.residents.length>0?s.residents[Math.floor(rng()*s.residents.length)].name:'中村さん';
+      const items=['アイスクリーム','肉まん','プリン','缶コーヒー'];
+      const item=items[Math.floor(rng()*items.length)];
+      s._lastEventText=`🏪 【まさかのコンビニ脱走】${nm}がいつの間にか施設を出て、近所のコンビニで${item}を食べているところを発見。職員が慌てて駆けつけると「美味しかったよ、ごちそうさま」と一言。請求書を見て唖然（資金-5万・口コミ-3）`;
+      s.funds-=5;
+      s.reputation=Math.max(10,(s.reputation||50)-3);
+      if(s.residents.length>0){const r=s.residents.find(x=>x.name===nm)||s.residents[0];r.resSat=cl(r.resSat+5);}
+    }
+  },
+  { id:'shift_misread', prob:0.03, good:false, text:'',
+    fn:s=>{
+      s._lastEventText=`📋 【シフト表の大誤読】施設長が今月のシフト表を1週間分ズレて読んでいたことが発覚。「今日は誰も来ない日だ」と気づいたのが朝8時。全員に緊急電話をかけて事なきを得たが、施設長の顔色は青ざめたまま午後を過ごした（職員満足度-5・評価点-2）`;
+      s.staffSat=cl(s.staffSat-5);
+      s.evalPoints=Math.max(0,s.evalPoints-2);
+      s.staffFatigue=cl((s.staffFatigue||0)+8);
+    }
+  },
+  { id:'oldest_rivalry', prob:0.04, good:true, text:'',
+    fn:s=>{
+      s._lastEventText=`👴 【最年長決定戦】今日の自己紹介タイムで全員が「私が一番年上」と言い張り、なぜか誕生日を偽る大会が始まってしまった。職員が必死に仲裁するも誰も引かず、最終的に「全員優勝！」で丸く収まった（満足度+6）`;
+      s.resSat=cl(s.resSat+6);
+      s.staffSat=cl(s.staffSat+4);
+    }
+  },
+  { id:'bingo_eternal', prob:0.04, good:true, text:'',
+    fn:s=>{
+      s._lastEventText=`🎯 【伝説のビンゴ】レクのビンゴ大会で、2時間経っても誰もビンゴにならず。「そんなはずない」と職員がカードを確認したら、番号の読み上げを間違えていたことが発覚。でも「このビンゴが一番楽しかった！」と全員が大笑い（満足度+10）`;
+      s.resSat=cl(s.resSat+10);
+      s.staffSat=cl(s.staffSat+3);
+    }
+  },
 ];
 
 // ===== トースト通知 =====
@@ -1672,6 +1712,7 @@ function mkReq(s) {
         months: 0,
         monthSinceDec: 0,
         conditionMonths: 0,
+        birthMonth: 1 + Math.floor(rng()*12), // 誕生月（1〜12）
         personality, family, hobby, food,
         healthNote: HEALTH_NOTES[0],
         problemType: null,
@@ -1749,6 +1790,7 @@ function mkReq(s) {
       months: 0,
       monthSinceDec: 0,
       conditionMonths: 0, // 15: 状態変化トラッキング
+      birthMonth: 1 + Math.floor(rng()*12), // 誕生月（1〜12）
       personality, family, hobby, food, healthNote, problemType,
       comment: genComment(personality, family, hobby),
     });
@@ -2177,6 +2219,29 @@ function nextMonth() {
     leave.forEach(r=>{S.residents=S.residents.filter(x=>x.id!==r.id);});
     L.push(`😢 満足度の低下により${leave.length}名が退所しました`);
     S.dischargeCount += leave.length;
+  }
+
+  // ===== 誕生日チェック =====
+  {
+    const curMo = ((S.month-1)%12)+1;
+    const birthday = S.residents.filter(r=>r.birthMonth===curMo);
+    if(birthday.length>0){
+      birthday.forEach(r=>{
+        r.resSat=cl(r.resSat+10);
+        r.familySat=cl((r.familySat||70)+15);
+      });
+      S.resSat=avgResSat(S);
+      const names=birthday.map(r=>r.name).join('、');
+      L.push(`🎂 ${names}の誕生日会を開きました！ケーキと歌でお祝い（満足度+10・家族満足度+15）`);
+      if(birthday.length>=2||rng()<0.2){
+        setTimeout(()=>showBigNotice({
+          emoji:'🎂',
+          title:`${birthday[0].name}${birthday.length>1?`ほか${birthday.length-1}名`:''}の誕生日！`,
+          sub:`${names}のお誕生日をみんなでお祝いしました🎉<br><b style="color:#15803d">満足度+10・家族満足度+15</b>`,
+          type:'celebrate', duration:4500,
+        }),500);
+      }
+    }
   }
 
   // 認知症利用者の行動問題イベント
@@ -4146,8 +4211,8 @@ function fieldTab() {
       h+=`<div class="res-row">
         <div class="res-head">
           <div style="flex:1;min-width:0">
-            <div class="res-name">${res.name} ${risk}</div>
-            <div class="res-sub">${res.careType==='yoshien'?`要支援${res.lvYoshien}`:`要介護${res.lv}`} ｜ 月収益${res.income}万 ｜ 在籍${res.months}か月</div>
+            <div class="res-name">${res.name} ${risk}${res.birthMonth&&((((S.month-1)%12)+1)===res.birthMonth)?'<span class="chip" style="font-size:10px;background:#fff7ed;border:1px solid #fed7aa">🎂 今月誕生日</span>':''}</div>
+            <div class="res-sub">${res.careType==='yoshien'?`要支援${res.lvYoshien}`:`要介護${res.lv}`} ｜ 月収益${res.income}万 ｜ 在籍${res.months}か月${res.birthMonth?` ｜ 誕生月:${res.birthMonth}月`:''}</div>
             <div style="display:flex;flex-wrap:wrap;gap:3px;margin-top:3px">
               ${res.careType==='yoshien'
                 ? (res.yoshienTraits||[]).map(id=>{const t=YOSHIEN_TRAITS.find(x=>x.id===id);return t?`<span class="chip r" style="font-size:10px">${t.emoji} ${t.label}</span>`:''}).join('')
