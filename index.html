@@ -5402,37 +5402,43 @@ function render() {
     add(mkBox(0.1,0.1,10.6,stdMat({color:0x8b7050,roughness:0.8})),  6,wH+0.05,0);
 
     // ===== 切妻屋根（デフォルト非表示・トグルで切り替え）=====
-    // チャコールグレー #414448、棟高さ=壁高+1.5m相当
+    // 既存の mkGableRoof / mkGable を利用して安全に構築
     const roofGroup = new THREE.Group();
     roofGroup.userData.fac = true;
-    roofGroup.userData.isRoof = true;
-    // 左斜面（ExtrudeGeometry）
-    const rSlope = new THREE.Shape();
-    rSlope.moveTo(-6.3,0); rSlope.lineTo(0,1.5); rSlope.lineTo(6.3,0); rSlope.closePath();
-    const rGeo = new THREE.ExtrudeGeometry(rSlope,{depth:10.6,bevelEnabled:false});
-    const rMesh = new THREE.Mesh(rGeo, roofMat);
-    rMesh.rotation.x = -Math.PI/2;
-    rMesh.position.set(-6.3, wH+0.1, 5.3);
-    rMesh.castShadow = true; roofGroup.add(rMesh);
-    // 切妻面（三角壁）前後
-    [-4.6,4.6].forEach(gz=>{
-      const triM = new THREE.Mesh(new THREE.BufferGeometry(), gableMat);
-      const verts = new Float32Array([-6.3,0,0, 0,1.5,0, 6.3,0,0]);
-      triM.geometry.setAttribute('position',new THREE.BufferAttribute(verts,3));
-      triM.geometry.setIndex([0,2,1]);
-      triM.geometry.computeVertexNormals();
-      triM.position.set(0, wH+0.1, gz); roofGroup.add(triM);
-    });
-    // 棟木（ridgepole）
-    const rdg = new THREE.Mesh(new THREE.BoxGeometry(0.2,0.12,10.8), stdMat({color:0x303438,roughness:0.7,metalness:0.1}));
-    rdg.position.set(0, wH+1.62, 0); roofGroup.add(rdg);
-    // 軒先板（4辺）
+
+    // 屋根スロープ面（建物幅12m、棟高1.5m、奥行10.6m）
+    const rMesh = mkGableRoof(12.6, 1.5, 10.6, roofMat);
+    rMesh.position.set(0, wH+0.08, -4.7);
+    roofGroup.add(rMesh);
+
+    // 妻面三角（前後）
+    const gFront = mkGable(12.6, 1.5, gableMat);
+    gFront.position.set(0, wH+0.08, 5.9);
+    roofGroup.add(gFront);
+    const gBack = mkGable(12.6, 1.5, gableMat);
+    gBack.position.set(0, wH+0.08, -4.7);
+    roofGroup.add(gBack);
+
+    // 棟木
+    const rdg = mkBox(0.2, 0.12, 10.8, stdMat({color:0x303438,roughness:0.7,metalness:0.1}));
+    rdg.position.set(0, wH+1.6, 0.6);
+    roofGroup.add(rdg);
+
+    // 軒先板（前後左右）
     const eavesMat = stdMat({color:0x303438,roughness:0.7});
-    [[0,wH+0.08,4.6+0.15,12.8,0.1,0.3],[0,wH+0.08,-4.6-0.15,12.8,0.1,0.3],
-     [-6.3-0.1,wH+0.75,0,0.3,0.1,10.8],[6.3+0.1,wH+0.75,0,0.3,0.1,10.8]].forEach(([x,y,z,bw,bh,bd])=>{
-      roofGroup.add(Object.assign(new THREE.Mesh(new THREE.BoxGeometry(bw,bh,bd),eavesMat),{position:new THREE.Vector3(x,y,z)}));
+    const eavesData = [
+      [0,  wH+0.06,  5.95, 13.2, 0.1, 0.25],
+      [0,  wH+0.06, -4.95, 13.2, 0.1, 0.25],
+      [-6.45, wH+0.78, 0.6, 0.25, 0.1, 11.2],
+      [ 6.45, wH+0.78, 0.6, 0.25, 0.1, 11.2],
+    ];
+    eavesData.forEach(([x,y,z,bw,bh,bd])=>{
+      const e = mkBox(bw,bh,bd,eavesMat);
+      e.position.set(x,y,z);
+      roofGroup.add(e);
     });
-    roofGroup.visible = window._roofVisible === true; // デフォルト非表示
+
+    roofGroup.visible = window._roofVisible === true;
     _scene.add(roofGroup);
     window._roofGroup = roofGroup;
 
