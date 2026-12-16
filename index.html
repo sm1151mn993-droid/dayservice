@@ -279,9 +279,14 @@ button:focus-visible{outline:3px solid var(--warm);outline-offset:2px}
 <div id="app"></div>
 <script>
 // ===== バージョン管理 =====
-const GAME_VERSION = '2.7.0';
+const GAME_VERSION = '2.8.0';
 const CHANGELOG = [
-  { version:'2.7.0', date:'2026年12月', label:'🆕 最新', items:[
+  { version:'2.8.0', date:'2026年12月', label:'🆕 最新', items:[
+    '📠 月末の実績作成・国保連ファックス送付を再現（毎月自動処理）',
+    '⚠️ 返戻リスク追加：記載ミスで来月収益の一部が遅延することがある',
+    '💻 設備タブにPC請求ソフト（30万円）を追加：返戻リスクを5%→1%に激減',
+  ]},
+  { version:'2.7.0', date:'2026年12月', label:'', items:[
     '🔔 評価点・資金の変化通知を大型カード表示に変更（見逃しにくく）',
     '🎓 OT学生実習に性格バリエーションを追加（将来有望・優秀・学力やや問題あり など6種）',
     '🏠 3Dジオラマの屋根を撤去し、上から内装・畳が見えるようになった',
@@ -605,6 +610,8 @@ const ADDONS = [
     desc:'専用機器を導入し機能訓練を提供。毎月+4万円の収入加算になります。' },
   { id:'nyuyoku', label:'入浴加算',     emoji:'🛁', cost:50, monthlyInc:2,
     desc:'入浴設備を整備し入浴介護に対応。毎月+2万円の収入加算になります。' },
+  { id:'billing_pc', label:'PC請求ソフト', emoji:'💻', cost:30, monthlyInc:0,
+    desc:'介護報酬の国保連請求をソフトで管理。月末の手書きファックスがなくなり、返戻リスクが大幅に低下します。' },
 ];
 
 // 関連事業（仮：ステージ解放）
@@ -2129,6 +2136,41 @@ function nextMonth() {
     if(S.loanMonthsLeft===0){ S.loan=0; S.loanMonthly=0; L.push('🏦 借入金の返済が完了しました！'); }
   }
 
+  // ===== 月末実績作成・国保連ファックス =====
+  {
+    const hasBillingPC = !!(S.equipment && S.equipment['billing_pc']);
+    // 返戻リスク：基本5%。PC請求ソフトがあれば1%に激減
+    const baseRisk = hasBillingPC ? 0.01 : 0.05;
+    // 記録スコアが低いと返戻リスク上昇
+    const recordRiskMod = (S.recordScore||50) < 50 ? 0.03 : 0;
+    const claimRisk = baseRisk + recordRiskMod;
+
+    if(hasBillingPC){
+      L.push('💻 今月の介護報酬請求をPC請求ソフトで国保連に送付しました（返戻リスク低）');
+    } else {
+      L.push('📠 今月の実績をまとめ、国保連へファックスで送付しました');
+    }
+
+    if(rng() < claimRisk){
+      // 返戻発生：翌月の収益から一時的に差し引く
+      const claimAmt = Math.round(M(S).income * 0.25); // 月収益の25%が翌月に遅延
+      S._claimPenalty = (S._claimPenalty||0) + claimAmt;
+      S.evalPoints = Math.max(0, S.evalPoints - 3);
+      L.push(`⚠️ 請求内容に記載ミスが見つかり国保連から返戻が届きました。来月の介護報酬入金が約${claimAmt}万円遅れます（評価点-3）`);
+      setTimeout(()=>showBigNotice({
+        emoji:'⚠️', title:'返戻が届きました',
+        sub:`請求内容の記載ミスが国保連から指摘されました。<br>来月の収益が<b style="color:#dc2626">約${claimAmt}万円</b>遅延します。<br><small>PC請求ソフト（設備タブ・30万円）で返戻リスクを大幅削減できます。</small>`,
+        type:'danger', duration:5000,
+      }),400);
+    }
+  }
+  // 前月返戻ペナルティの適用
+  if((S._claimPenalty||0) > 0){
+    S.funds -= S._claimPenalty;
+    L.push(`📋 先月の返戻分（${S._claimPenalty}万円）が今月の収入から差し引かれました`);
+    S._claimPenalty = 0;
+  }
+
   // 利用者の退所チェック（2か月以上低満足度が続いた場合）
   const leave = S.residents.filter(r=>r.resSat<30&&r.monthSinceDec>=2&&rng()<0.25);
   if(leave.length){
@@ -2946,6 +2988,7 @@ function fresh(name, difficulty, style, district) {
     nearMissPenalty: 0,     // 9: 未報告ヒヤリハット数
     trainingDoneThisYear: false, // 10: 法定研修実施済み
     equipmentAge: {},       // 11: 設備老朽化（機器ごとの月数）
+    _claimPenalty: 0,       // 返戻による翌月ペナルティ（万円）
     recordScore: 50,        // 18: 介護記録スコア（0-100）
     transportXp: 0,         // 14: 送迎経験値
     doctorTrust: 30,        // 医師連携スコア（0-100）
