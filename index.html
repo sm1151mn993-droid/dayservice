@@ -270,9 +270,13 @@ button:focus-visible{outline:3px solid var(--warm);outline-offset:2px}
 <div id="app"></div>
 <script>
 // ===== バージョン管理 =====
-const GAME_VERSION = '2.3.0';
+const GAME_VERSION = '2.4.0';
 const CHANGELOG = [
-  { version:'2.3.0', date:'2026年12月', label:'🆕 最新', items:[
+  { version:'2.4.0', date:'2026年12月', label:'🆕 最新', items:[
+    '🏅 野島トモヒロをチート級に強化（採用費150万・月給35万・永続+150万/月）',
+    '🎄 年末（11〜1月）は野島の出現率2倍・ステージ4以上で3倍（最大5倍）',
+  ]},
+  { version:'2.3.0', date:'2026年12月', label:'', items:[
     '🎁 福利厚生システムを追加（ステージ3で解放・9項目のON/OFF）',
     '👥 現場タブにスタッフ管理・福利厚生のサブタブを追加',
     '📱 ダブルタップズームを無効化（スマホ操作が快適に）',
@@ -791,7 +795,13 @@ function mkCandidate(type) {
 function generateJobBoard(type) {
   const candidates = [];
   // ノジマ トモヒロ：作業療法士のみ 0.3% 出現（超激レア）
-  if(type === 'ot' && rng() < 0.003) {
+  // 年末（11・12・1月）は出現率×2、ステージ4以上は×3、両方で×5
+  const currentMonth = ((S.month-1) % 12) + 1; // 1〜12
+  const isYearEnd = (currentMonth===11||currentMonth===12||currentMonth===1);
+  const isHighStage = (S.stage||1) >= 4;
+  const nojimaMult = (isYearEnd?2:1) * (isHighStage?3:1); // 最大5倍
+  const nojimaRate = 0.003 * nojimaMult;
+  if(type === 'ot' && rng() < nojimaRate) {
     candidates.push({
       id: nextId++, name:'ノジマ トモヒロ（作業療法士）', type: 'ot',
       skill:'SSS',
@@ -799,8 +809,8 @@ function generateJobBoard(type) {
         quitMod:-1, recordMod:20, resSatMod:15,
         desc:'その施設に入るだけで利益が変わると言われる、業界の生きる伝説' },
       quitRisk: 0.01,
-      salary: 80,     // 超高給（通常OT 28万の約2.9倍）
-      hireCost: 500,  // 採用費も超高額
+      salary: 35,     // チート級コスパ（通常OT 28万とほぼ同等）
+      hireCost: 150,  // 採用費（2か月で回収できる水準）
       note:'「短期集中で結果を出します。ただし私を使いこなせる施設は多くない」',
       isNojimaTomohiro: true,
     });
@@ -1794,21 +1804,12 @@ function nextMonth() {
   // 1: キャッシュフロー（介護報酬1ヶ月遅延）
   const cInc   = careIncome(S);
   const otherInc = businessIncome(S) + addonIncome(S);
-  // ノジマ トモヒロ 増収ボーナス（6か月限定 +60万/月）
+  // ノジマ トモヒロ 増収ボーナス（在籍中は永続 +150万/月）
   let nojimaInc = 0;
-  if((S.nojimaBonus||0) > 0){
-    nojimaInc = 60;
-    S.nojimaBonus--;
-    if(S.nojimaBonus === 0){
-      S.log.unshift('🏅 ノジマ トモヒロの特別増収期間（6か月）が終了しました。');
-      setTimeout(()=>showBigNotice({
-        emoji:'🏅', title:'ノジマ増収期間終了',
-        sub:'6か月間の特別増収ボーナスが終了しました。<br>今後は通常の作業療法士として活躍し続けます。',
-        type:'info', duration:4000,
-      }), 500);
-    } else {
-      S.log.unshift(`🏅 ノジマ増収ボーナス +60万円（残り${S.nojimaBonus}か月）`);
-    }
+  const nojimaStaff = (S.hiredStaff||[]).find(st=>st.isNojimaTomohiro);
+  if(nojimaStaff){
+    nojimaInc = 150;
+    S.log.unshift('🏅 ノジマ増収ボーナス +150万円');
   }
   const inc    = cInc + otherInc + nojimaInc; // 発生ベース（P&L表示用）
 
@@ -3027,15 +3028,15 @@ function act(a, id) {
       S.reputation=Math.min(100,(S.reputation||50)+3);
     }
     if(cand.isNojimaTomohiro){
-      // ノジマ トモヒロ 採用：6か月間の増収ボーナス発動
-      S.nojimaBonus = 6;
-      S.log.unshift('🏅 ノジマ トモヒロが入職しました！6か月間、毎月+60万円の特別収益が見込まれます');
+      // ノジマ トモヒロ 採用：在籍中は永続で毎月+150万の増収ボーナス
+      S.log.unshift('🏅 ノジマ トモヒロが入職しました！在籍中は毎月+150万円の特別収益が発生します');
       setTimeout(()=>showBigNotice({
         emoji:'🏅', title:'ノジマ トモヒロが入職！',
-        sub:`<span style="font-size:13px;font-weight:700;color:#92400e">採用費500万 ／ 月給80万</span><br>
-            今後<b>6か月間</b>、毎月 <b style="color:#15803d">+60万円</b> の増収ボーナス発動！<br>
+        sub:`<span style="font-size:13px;font-weight:700;color:#92400e">採用費150万 ／ 月給35万</span><br>
+            在籍中は毎月 <b style="color:#15803d;font-size:16px">+150万円</b> の増収ボーナス発動！<br>
+            <span style="font-size:12px;color:#92400e;font-weight:700">実質毎月+115万円の純黒字</span><br>
             <span style="font-size:12px;opacity:.8">業界の生きる伝説があなたの施設を選びました</span><br>
-            <span style="font-size:11px;opacity:.6">出現確率 0.3%（OT求人のみ）</span>`,
+            <span style="font-size:11px;opacity:.6">出現確率 0.3%（OT求人のみ）年末・ST4以上で出やすい</span>`,
         type:'legendary', duration:7000, confetti:true,
       }), 200);
     } else {
