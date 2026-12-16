@@ -270,9 +270,15 @@ button:focus-visible{outline:3px solid var(--warm);outline-offset:2px}
 <div id="app"></div>
 <script>
 // ===== バージョン管理 =====
-const GAME_VERSION = '2.4.0';
+const GAME_VERSION = '2.5.0';
 const CHANGELOG = [
-  { version:'2.4.0', date:'2026年12月', label:'🆕 最新', items:[
+  { version:'2.5.0', date:'2026年12月', label:'🆕 最新', items:[
+    '📚 OT学生実習システムを追加（2〜10月に依頼が来る・指導者資格OT必要）',
+    '🎓 実習修了後に口コミ+・評価点+・採用費無料の就職オファー確率あり',
+    '🚐 超激レアキャラ「ハヤミ リョウヘイ」を追加（ドライバー求人）',
+    '🏅 ハヤミ在籍中は実地指導・法定研修の蓄積速度が50%減',
+  ]},
+  { version:'2.4.0', date:'2026年12月', label:'', items:[
     '🏅 野島トモヒロをチート級に強化（採用費150万・月給35万・永続+150万/月）',
     '🎄 年末（11〜1月）は野島の出現率2倍・ステージ4以上で3倍（最大5倍）',
   ]},
@@ -794,14 +800,30 @@ function mkCandidate(type) {
 
 function generateJobBoard(type) {
   const candidates = [];
-  // ノジマ トモヒロ：作業療法士のみ 0.3% 出現（超激レア）
-  // 年末（11・12・1月）は出現率×2、ステージ4以上は×3、両方で×5
+  // 超激レアスタッフ共通：年末（11・12・1月）は×2、ステージ4以上は×3、最大5倍
   const currentMonth = ((S.month-1) % 12) + 1; // 1〜12
   const isYearEnd = (currentMonth===11||currentMonth===12||currentMonth===1);
   const isHighStage = (S.stage||1) >= 4;
-  const nojimaMult = (isYearEnd?2:1) * (isHighStage?3:1); // 最大5倍
-  const nojimaRate = 0.003 * nojimaMult;
-  if(type === 'ot' && rng() < nojimaRate) {
+  const rareMult = (isYearEnd?2:1) * (isHighStage?3:1);
+
+  // ハヤミ リョウヘイ：送迎ドライバーのみ 0.3% 出現（超激レア）
+  if(type === 'driver' && rng() < 0.003 * rareMult) {
+    candidates.push({
+      id: nextId++, name:'ハヤミ リョウヘイ（送迎ドライバー）', type: 'driver',
+      skill:'SSS',
+      personality:{ id:'legend_driver', label:'伝説のベテランドライバー', emoji:'🚐',
+        quitMod:-1, recordMod:15, resSatMod:8,
+        desc:'30年のキャリアを持つ業界伝説。乗せればなぜか利用者が元気になると噂される' },
+      quitRisk: 0.01,
+      salary: 30,
+      hireCost: 150,
+      note:'「私が送迎すれば、行政もにっこりです」',
+      isHayamiRyohei: true,
+    });
+  }
+
+  // ノジマ トモヒロ：作業療法士のみ 0.3% 出現（超激レア）
+  if(type === 'ot' && rng() < 0.003 * rareMult) {
     candidates.push({
       id: nextId++, name:'ノジマ トモヒロ（作業療法士）', type: 'ot',
       skill:'SSS',
@@ -1705,7 +1727,9 @@ function staffingRatio(s) {
   // 外国人スタッフは3か月習熟後は1.0人分、習熟前は0.8人分換算（仮）
   const foreignMod = (s.foreignStaffMonths||0)>=3 ? 1.0 : 0.8;
   // OT=1.3人分、ドライバーは介護力に含まない
-  let power=(s.staff.caregiver||0)*1.0+(s.staff.nurse||0)*1.5+(s.staff.foreign||0)*foreignMod+(s.staff.ot||0)*1.3;
+  // OT実習中は学生指導で-0.3人分（指導に手を取られる）
+  const otInternMod = s.otInternship ? -0.3 : 0;
+  let power=(s.staff.caregiver||0)*1.0+(s.staff.nurse||0)*1.5+(s.staff.foreign||0)*foreignMod+(s.staff.ot||0)*1.3+otInternMod;
   // スタッフ成長ボーナス: 中堅(6か月+)=+0.1人分、ベテラン(12か月+)=+0.2人分（累積）
   if(s.hiredStaff) {
     s.hiredStaff.forEach(st=>{
@@ -2171,8 +2195,53 @@ function nextMonth() {
     }
   }
 
+  // OT学生実習の月次処理
+  {
+    const curMo = ((S.month-1)%12)+1; // 1〜12
+    const isInternSeason = curMo>=2 && curMo<=10; // 2〜10月
+    const veteranOt = (S.hiredStaff||[]).find(st=>st.type==='ot'&&(st.monthsWorked||0)>=12);
+
+    // 新規受け入れ依頼の発生（2〜10月・20%確率・実習中でないとき）
+    if(isInternSeason && !S.otInternship && !S.otInternOffer && rng()<0.20){
+      const stuNames=['田中 恵','佐藤 優','鈴木 葵','高橋 彩','山田 蓮','中村 海斗','加藤 美咲','吉田 拓海'];
+      S.otInternOffer = stuNames[Math.floor(rng()*stuNames.length)];
+    }
+
+    // 実習進行
+    if(S.otInternship){
+      S.otInternship.monthsLeft--;
+      L.push(`📚 OT学生実習（${S.otInternship.studentName}さん）進行中 — 残り${S.otInternship.monthsLeft}か月`);
+      if(S.otInternship.monthsLeft<=0){
+        // 実習終了：プラス効果
+        S.otInternship=null;
+        S.reputation = Math.min(100,(S.reputation||50)+5);
+        S.evalPoints += 8;
+        S.hiringDifficulty = Math.max(0,(S.hiringDifficulty||20)-5);
+        const internName = S._lastInternName||'実習生';
+        L.push(`🎓 OT学生実習が終了しました（口コミ+5・評価点+8・OT採用難度-5）`);
+        setTimeout(()=>showBigNotice({
+          emoji:'🎓', title:'OT学生実習が終了しました！',
+          sub:`${internName}さんが2か月の実習を無事修了。<br>施設の口コミが向上し、OTの求人がしやすくなりました。<br><b style="color:#15803d">評価点+8・口コミ+5・採用難度-5</b>`,
+          type:'success', duration:5000,
+        }),300);
+        // 30%確率で無料採用オファー
+        if(rng()<0.30){
+          setTimeout(()=>{
+            S._internGradOffer = internName;
+            render();
+          },800);
+        }
+      }
+    }
+  }
+
+  // ハヤミが在籍中は実地指導・法定研修カウントを50%速度にする
+  // （月次処理で使うカウンタをここで補正）
+  const hayamiMod = S.hayamiHired ? 0.5 : 1.0;
+
   // 10: 法定研修・年次チェック（12か月ごと）
-  if(S.month>0 && (S.month+1) % 12 === 0) {
+  // ハヤミ効果：チェック発動タイミングを2倍に延ばす（同じ周期でも半分の速さで溜まる）
+  if(S.month>0 && (S.month+1) % Math.round(12/hayamiMod) === 0) {
     if(!S.trainingDoneThisYear) {
       S.evalPoints = Math.max(0, S.evalPoints - 5);
       S.funds -= 8; // 減算ペナルティ
@@ -2191,9 +2260,11 @@ function nextMonth() {
     showToast('📢 集団指導の通知（年1回）', 'info');
   }
   // 実地指導：初回はゲーム開始3か月後、以降は48〜72か月に1回（現実：約4〜6年周期）
+  // ハヤミ在籍中は周期が実質2倍（48→96か月）になる
+  const inspecCycle = Math.round(48 / hayamiMod);
   const monthsSinceInsp = S.month - (S.lastInspectionMonth||0);
   const isFirstInsp = !S.lastInspectionMonth && S.month>=3;
-  const inCycle = !isFirstInsp && monthsSinceInsp >= 48;
+  const inCycle = !isFirstInsp && monthsSinceInsp >= inspecCycle;
   if(S.month>0 && (isFirstInsp || inCycle)) {
     S.lastInspectionMonth = S.month;
     if(isFirstInsp) {
@@ -2866,6 +2937,9 @@ function fresh(name, difficulty, style, district) {
     monthlyRepairCost: 0,   // 当月修繕費合計（老朽化イベント等）
     welfareItems: {},       // 福利厚生ON/OFF { id: true }
     fieldSubTab: 'staff',   // 現場タブのサブタブ
+    otInternship: null,     // OT学生実習 {monthsLeft:2, studentName:string} or null
+    otInternOffer: false,   // 今月の実習受け入れ依頼フラグ
+    acceptIntern: null,     // null=未決定, true/false
     tab:'home', modal:null, over:false, overCause:null,
     log:[], hist:[], monthlyPL:[], lastResult:null,
   };
@@ -2887,6 +2961,43 @@ const DISTRICTS = {
 function act(a, id) {
   if(a==='tab')          {S.tab=id;}
   if(a==='field_subtab') {S.fieldSubTab=id;}
+
+  // OT学生実習の受け入れ・お断り
+  if(a==='intern_accept'){
+    const veteranOt = (S.hiredStaff||[]).find(st=>st.type==='ot'&&(st.monthsWorked||0)>=12);
+    if(!veteranOt){
+      showToast('⚠️ 実習指導者資格を持つOT（勤続12か月以上）が必要です','warn');
+    } else {
+      const name = typeof S.otInternOffer==='string' ? S.otInternOffer : '実習生';
+      S.otInternship = {monthsLeft:2, studentName:name};
+      S._lastInternName = name;
+      S.otInternOffer = false;
+      S.log.unshift(`📚 OT学生実習を受け入れました（${name}さん・2か月間）。実習中はOTの稼働が低下します`);
+      showToast(`📚 ${name}さんの実習を受け入れました`,'info');
+    }
+  }
+  if(a==='intern_decline'){
+    S.otInternOffer = false;
+    showToast('実習をお断りしました','info');
+  }
+  // 卒業後OT採用オファー
+  if(a==='intern_hire'){
+    const name = S._internGradOffer||'実習生';
+    S.hiredStaff = S.hiredStaff||[];
+    const baseSal = 28;
+    S.hiredStaff.push({
+      id: nextId++, name:name+'（元実習生）', type:'ot',
+      skill:'A', quitRisk:0.015, salary:baseSal, hireCost:0,
+      monthsWorked:0, isNojimaTomohiro:false,
+      personality:{id:'ex_intern',label:'元実習生OT',emoji:'🎓',quitMod:-0.01,resSatMod:5,desc:'実習で慣れ親しんだ施設に就職。熱心で施設への愛着が強い'},
+      note:'実習でお世話になった施設への恩返しを誓って就職'
+    });
+    S.staff.ot = (S.staff.ot||0)+1;
+    S._internGradOffer = null;
+    S.log.unshift(`🎓 ${name}さんがOTとして入職しました（採用費無料・スキルAランク）`);
+    setTimeout(()=>showBigNotice({emoji:'🎓',title:'元実習生が就職しました！',sub:`${name}さんが採用費<b>無料</b>でOTとして入職！<br>スキルAランク・退職リスク低め`,type:'celebrate',duration:5000,confetti:true}),200);
+  }
+  if(a==='intern_hire_skip') { S._internGradOffer = null; }
   if(a==='welfare_toggle'){
     if(S.stage<3){ showToast('ステージ3以上で解放されます','warn'); return; }
     if(!S.welfareItems) S.welfareItems={};
@@ -2949,6 +3060,8 @@ function act(a, id) {
         S.robotCare=S.robotCare||false;
         S.welfareItems=S.welfareItems||{};
         S.fieldSubTab=S.fieldSubTab||'staff';
+        S.otInternship=S.otInternship||null;
+        S.otInternOffer=S.otInternOffer||false;
         S.pendingCareIncome=Array.isArray(S.pendingCareIncome)?[S.pendingCareIncome[0]||0]:[0];
         setupOpen=false;
         showToast('📂 続きからロードしました','success');
@@ -3037,6 +3150,19 @@ function act(a, id) {
             <span style="font-size:12px;color:#92400e;font-weight:700">実質毎月+115万円の純黒字</span><br>
             <span style="font-size:12px;opacity:.8">業界の生きる伝説があなたの施設を選びました</span><br>
             <span style="font-size:11px;opacity:.6">出現確率 0.3%（OT求人のみ）年末・ST4以上で出やすい</span>`,
+        type:'legendary', duration:7000, confetti:true,
+      }), 200);
+    } else if(cand.isHayamiRyohei){
+      // ハヤミ リョウヘイ採用：実地指導・法定研修の蓄積速度50%減
+      S.hayamiHired = true;
+      S.log.unshift('🚐 ハヤミ リョウヘイが入職しました！実地指導・法定研修のカウントが半分になります');
+      setTimeout(()=>showBigNotice({
+        emoji:'🚐', title:'ハヤミ リョウヘイが入職！',
+        sub:`<span style="font-size:13px;font-weight:700;color:#92400e">採用費150万 ／ 月給30万</span><br>
+            在籍中は実地指導・法定研修の蓄積速度が <b style="color:#15803d">50%減</b>！<br>
+            <span style="font-size:12px;color:#92400e;font-weight:700">行政対応のプレッシャーが大幅に軽減される</span><br>
+            <span style="font-size:12px;opacity:.8">30年のキャリアを持つ業界の伝説が来た</span><br>
+            <span style="font-size:11px;opacity:.6">出現確率 0.3%（ドライバー求人のみ）年末・ST4以上で出やすい</span>`,
         type:'legendary', duration:7000, confetti:true,
       }), 200);
     } else {
@@ -3564,6 +3690,50 @@ function requestsTab() {
   ${gaugeHtml(S.careMgrRel||0,'var(--accent)')}
   <div class="sub" style="font-size:11px;margin-top:4px">40pt→依頼+1件 / 80pt→依頼+2件 ／ 訪問すると翌月の依頼が確実に+1件増えます</div>
   </div>`;
+
+  // OT学生実習受け入れ依頼
+  if(S.otInternOffer && !S.otInternship){
+    const stuName = typeof S.otInternOffer==='string'?S.otInternOffer:'実習生';
+    const veteranOt = (S.hiredStaff||[]).find(st=>st.type==='ot'&&(st.monthsWorked||0)>=12);
+    h+=`<div class="card" style="border:2px solid #6366f1">
+      <div style="font-weight:700;font-size:14px;margin-bottom:6px">📚 OT学生実習の受け入れ依頼</div>
+      <div style="font-size:13px;margin-bottom:8px">
+        養成校から作業療法士学生（<b>${stuName}</b>さん）の実習受け入れ依頼が届いています。<br>
+        <b>期間：2か月間</b>
+      </div>
+      <div class="info-box" style="font-size:12px;margin-bottom:8px">
+        <b>⚠️ マイナス：</b> 実習中はOTが学生指導に手を取られ、充足率が-0.3人分低下します。<br>
+        <b>✅ プラス：</b> 修了後に口コミ+5・評価点+8・OT採用難度-5。<br>
+        　　30%の確率で卒業後に<b>採用費無料</b>でOTとして就職オファーが来ます。<br>
+        <b>📋 要件：</b> 実習指導者（勤続12か月以上のOT）が必要です。<br>
+        　　（厚労省基準：臨床実習指導者講習会修了のOTが対象）
+      </div>
+      ${!veteranOt?`<div style="color:#dc2626;font-size:12px;margin-bottom:6px">⛔ 現在、指導者資格を持つOT（勤続12か月以上）が在籍していません。受け入れ不可。</div>`:''}
+      <div style="display:flex;gap:8px">
+        <button class="btn" data-act="intern_accept" ${!veteranOt?'disabled':''}>受け入れる</button>
+        <button class="btn ghost" data-act="intern_decline">お断りする</button>
+      </div>
+    </div>`;
+  }
+  // OT実習進行中バナー
+  if(S.otInternship){
+    h+=`<div class="card card-sm" style="border-left:4px solid #6366f1">
+      📚 OT学生実習進行中（${S.otInternship.studentName}さん） — 残り<b>${S.otInternship.monthsLeft}か月</b>。OT充足率が-0.3人分低下しています。
+    </div>`;
+  }
+  // 卒業後就職オファー
+  if(S._internGradOffer){
+    h+=`<div class="card" style="border:2px solid #15803d">
+      <div style="font-weight:700;font-size:14px;margin-bottom:6px">🎓 元実習生から就職オファー！</div>
+      <div style="font-size:13px;margin-bottom:8px">
+        実習を修了した<b>${S._internGradOffer}</b>さんが卒業し、<b>採用費無料</b>でOTとして入職を希望しています。
+      </div>
+      <div style="display:flex;gap:8px">
+        <button class="btn" data-act="intern_hire">採用する（無料）</button>
+        <button class="btn ghost" data-act="intern_hire_skip">今回は見送る</button>
+      </div>
+    </div>`;
+  }
 
   if(S.requests.length===0){
     h+=`<div class="card sub" style="text-align:center;padding:20px">今月の受け入れ依頼はすべて処理済みです。<br>「次の月へ」で月を進めると新しい依頼が届きます。</div>`;
