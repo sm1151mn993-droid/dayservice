@@ -279,9 +279,14 @@ button:focus-visible{outline:3px solid var(--warm);outline-offset:2px}
 <div id="app"></div>
 <script>
 // ===== バージョン管理 =====
-const GAME_VERSION = '3.1.0';
+const GAME_VERSION = '3.2.0';
 const CHANGELOG = [
-  { version:'3.1.0', date:'2026年12月', label:'🆕 最新', items:[
+  { version:'3.2.0', date:'2026年12月', label:'🆕 最新', items:[
+    '⭐ 施策に「今月のおすすめ3件」自動選出機能を追加（状況に応じて変化）',
+    '📂 施策をカテゴリ別アコーディオン表示に変更（利用者向け/スタッフ向け/設備・安全/地域・連携）',
+    '🗂️ カテゴリごとに完了件数を表示',
+  ]},
+  { version:'3.1.0', date:'2026年12月', label:'', items:[
     '🏠 切妻屋根を復活（チャコールグレー）・「屋根を表示/隠す」ボタン追加',
     '♿ バリアフリースロープ・手すりを玄関横に追加',
     '🅿️ 駐車枠3台分の白線を敷地左側に追加',
@@ -542,54 +547,24 @@ const STAGE_BONUS = [0, 0, 100, 150, 200, 300, 500, 700, 1000, 1500, 2000, 2500,
 
 // 月次アクション（毎月2つまで選べる施策・仮）
 const MONTHLY_ACTIONS = [
-  { id:'recreation', label:'レクリエーション企画', emoji:'🎉', cost:8,
+  // ── 🎉 利用者向け ──────────────────────────────────────
+  { id:'recreation', label:'レクリエーション企画', emoji:'🎉', cost:8, cat:'resident',
     desc:'誕生日会・ゲーム大会など。全利用者の満足度が上がります。',
     effect:'利用者満足度 +10',
     fn:s=>{s.residents.forEach(r=>r.resSat=cl(r.resSat+10));s.resSat=avgResSat(s);} },
-  { id:'training',   label:'スタッフ研修',         emoji:'📚', cost:10,
-    desc:'外部講師を招き研修を実施。法定研修の実施としても記録されます。',
-    effect:'スタッフ満足度 +12・法定研修✓・疲労 -15',
-    fn:s=>{s.staffSat=cl(s.staffSat+12);s.trainingDoneThisYear=true;s.staffFatigue=cl((s.staffFatigue||0)-15,0,100);} },
-  { id:'pr',         label:'地域PR・チラシ配布',   emoji:'📣', cost:5,
-    desc:'地域に施設を広報し認知度を高めます。',
-    effect:'ケアマネ連携 +8pt',
-    fn:s=>{s.careMgrRel=Math.min(100,(s.careMgrRel||0)+8);} },
-  { id:'family',     label:'家族交流会',            emoji:'🏡', cost:6,
+  { id:'family',     label:'家族交流会',            emoji:'🏡', cost:6, cat:'resident',
     desc:'ご家族を招いた交流会を開催。家族満足度が上がり退所リスクが下がります。',
     effect:'利用者満足度 +6・家族満足度 +12・退所リスク低減',
     fn:s=>{s.residents.forEach(r=>{r.resSat=cl(r.resSat+6);r.familySat=cl((r.familySat||70)+12);r.monthSinceDec=0;});s.resSat=avgResSat(s);} },
-  { id:'inspection', label:'設備点検・清掃',        emoji:'🔧', cost:5,
-    desc:'施設を徹底清掃・設備点検。事故リスクと老朽化リスクが下がります。',
-    effect:'翌月事故確率 -3%・記録スコア +3・設備劣化を抑制',
-    fn:s=>{s.residents.forEach(r=>r.resSat=cl(r.resSat+3));s.safetyBonus=(s.safetyBonus||0)+1;s.recordScore=cl((s.recordScore||50)+3,0,100);s.resSat=avgResSat(s);if(s.equipmentAge){Object.keys(s.equipmentAge).forEach(k=>{s.equipmentAge[k]=Math.max(0,s.equipmentAge[k]-4);});}} },
-  { id:'interview',  label:'スタッフ個別面談',      emoji:'🗣️', cost:3,
-    desc:'管理者がスタッフ一人ひとりと話し合い、不満や悩みを聞きます。疲労そのものは下がりませんが、退職リスクを大きく下げる効果があります。',
-    effect:'スタッフ満足度 +10・退職リスク低減',
-    fn:s=>{s.staffSat=cl(s.staffSat+10);s.hiredStaff&&s.hiredStaff.forEach(st=>{st.quitRisk=Math.max(0,(st.quitRisk||0.05)-0.03);});} },
-  { id:'rest_promote', label:'休暇取得促進・シフト見直し', emoji:'🛌', cost:5,
-    desc:'有給消化を促進し、シフトに余裕を持たせます。職員の体の疲れは休むことでしか回復しません。',
-    effect:'職員疲労 -20・スタッフ満足度 +5',
-    fn:s=>{s.staffFatigue=cl((s.staffFatigue||0)-20,0,100);s.staffSat=cl(s.staffSat+5);} },
-  { id:'outing',     label:'外出レク・日帰り旅行',  emoji:'🚌', cost:15,
+  { id:'outing',     label:'外出レク・日帰り旅行',  emoji:'🚌', cost:15, cat:'resident',
     desc:'バスで日帰り旅行を企画。大きな思い出になります。',
     effect:'利用者満足度 +15・評価点 +2',
     fn:s=>{s.residents.forEach(r=>r.resSat=cl(r.resSat+15));s.evalPoints+=2;s.resSat=avgResSat(s);} },
-  { id:'nutrition',  label:'食事・栄養改善',        emoji:'🍱', cost:8,
+  { id:'nutrition',  label:'食事・栄養改善',        emoji:'🍱', cost:8, cat:'resident',
     desc:'月間の食事内容を見直し健康管理を強化します。',
     effect:'利用者満足度 +5・健康リスク低減',
     fn:s=>{s.residents.forEach(r=>r.resSat=cl(r.resSat+5));s.nutritionBonus=(s.nutritionBonus||0)+1;s.resSat=avgResSat(s);} },
-  // 9: ヒヤリハット報告書作成
-  { id:'nearMiss_report', label:'ヒヤリハット報告書作成', emoji:'📝', cost:3,
-    desc:'事故未遂を記録・分析し再発防止策を立てます。翌月の事故確率が下がります。',
-    effect:'翌月事故確率 -5%・ヒヤリハット未報告数リセット',
-    fn:s=>{s.nearMissPenalty=0;s.safetyBonus=(s.safetyBonus||0)+1;s.recordScore=cl((s.recordScore||50)+4,0,100);} },
-  // 16: 職員資格取得支援
-  { id:'certification', label:'職員資格取得支援', emoji:'🎓', cost:12,
-    desc:'介護福祉士・ケアマネ取得を費用補助。記録の質と職員満足度が上がります。',
-    effect:'スタッフ満足度 +10・記録スコア +8・法定研修✓',
-    fn:s=>{s.staffSat=cl(s.staffSat+10);s.recordScore=cl((s.recordScore||50)+8,0,100);s.trainingDoneThisYear=true;s.staffFatigue=cl((s.staffFatigue||0)-10,0,100);} },
-  // 13: 季節イベント企画（月ごとに行事名・効果が変化）
-  { id:'seasonal_event', label:'季節イベント企画', emoji:'🌸', cost:10,
+  { id:'seasonal_event', label:'季節イベント企画', emoji:'🌸', cost:10, cat:'resident',
     desc:'その月ならではの行事を企画します（お花見・夏祭り・クリスマス会など）。旬の月に実施すると効果大！',
     effect:'利用者満足度 +8〜12・家族満足度 UP・評価点 UP（旬の月は効果増）',
     fn:s=>{
@@ -600,38 +575,66 @@ const MONTHLY_ACTIONS = [
       if(ev.staffBonus) s.staffSat=cl((s.staffSat||70)+ev.staffBonus);
       s.log.unshift(`${ev.emoji} ${ev.name}を開催！ 利用者満足度+${ev.satBonus}・家族満足度+${ev.famBonus}・評価点+${ev.evalBonus}`);
     } },
-  // 医師連携
-  { id:'doctor_report', label:'主治医への情報提供書送付', emoji:'📄', cost:2,
-    desc:'ご利用者の生活状況・健康状態を主治医に文書で報告。医師との信頼関係が深まります。',
-    effect:'医師連携スコア +8・記録スコア +3',
-    fn:s=>{s.doctorTrust=Math.min(100,(s.doctorTrust||30)+8);s.recordScore=cl((s.recordScore||50)+3,0,100);} },
-  // ケアマネ担当者会議
-  { id:'caremgr_meeting', label:'担当者会議・ケアプラン更新', emoji:'🤝', cost:0,
-    desc:'ケアマネージャーを招いた担当者会議を開催。ケアプランを更新し連携を強化します。費用不要。',
-    effect:'ケアマネ連携スコア +10・翌月紹介 +1件',
-    fn:s=>{s.careMgrRel=Math.min(100,(s.careMgrRel||0)+10);s.referralBonus=(s.referralBonus||0)+1;} },
-  // 趣味・生活歴プログラム
-  { id:'program_cultural', label:'文化系プログラム（書道・囲碁など）', emoji:'🖌️', cost:5,
+  { id:'program_cultural', label:'文化系プログラム（書道・囲碁など）', emoji:'🖌️', cost:5, cat:'resident',
     desc:'書道・囲碁・将棋・絵手紙・川柳・読書などの文化系レクを実施。趣味が合う方の満足度が特に上がります。',
     effect:'文化系趣味の方 満足度+10・他の方+3',
     fn:s=>{s.residents.forEach(r=>r.resSat=cl(r.resSat+(HOBBY_GROUPS.cultural.includes(r.hobby)?10:3)));s.resSat=avgResSat(s);} },
-  { id:'program_music', label:'音楽・カラオケプログラム', emoji:'🎵', cost:5,
+  { id:'program_music', label:'音楽・カラオケプログラム', emoji:'🎵', cost:5, cat:'resident',
     desc:'カラオケ大会や音楽鑑賞会を実施。うつ状態・不安のある方にも効果的です。',
     effect:'音楽系趣味の方 満足度+10・精神疾患の方+8・他の方+3',
     fn:s=>{s.residents.forEach(r=>r.resSat=cl(r.resSat+(HOBBY_GROUPS.music.includes(r.hobby)?10:r.isMental?8:3)));s.resSat=avgResSat(s);} },
-  { id:'program_creative', label:'創作系プログラム（折り紙・手芸など）', emoji:'✂️', cost:5,
+  { id:'program_creative', label:'創作系プログラム（折り紙・手芸など）', emoji:'✂️', cost:5, cat:'resident',
     desc:'折り紙・手芸・料理・園芸などの創作活動を実施。精神的な安定を促す効果があります。',
     effect:'創作系趣味の方 満足度+10・精神疾患の方+8・他の方+3',
     fn:s=>{s.residents.forEach(r=>r.resSat=cl(r.resSat+(HOBBY_GROUPS.creative.includes(r.hobby)?10:r.isMental?8:3)));s.resSat=avgResSat(s);} },
-  { id:'program_active', label:'運動・外気浴プログラム', emoji:'🚶', cost:4,
+  { id:'program_active', label:'運動・外気浴プログラム', emoji:'🚶', cost:4, cat:'resident',
     desc:'外気浴や軽体操、散歩などを実施。身体機能の維持にも効果があります。',
     effect:'運動系趣味の方 満足度+10・他の方+3・記録スコア+2',
     fn:s=>{s.residents.forEach(r=>r.resSat=cl(r.resSat+(HOBBY_GROUPS.active.includes(r.hobby)?10:3)));s.resSat=avgResSat(s);s.recordScore=cl((s.recordScore||50)+2,0,100);} },
-  { id:'care_plan_update', label:'個別支援計画の更新', emoji:'📝', cost:0,
+  // ── 🧑‍⚕️ スタッフ向け ─────────────────────────────────
+  { id:'training',   label:'スタッフ研修',         emoji:'📚', cost:10, cat:'staff',
+    desc:'外部講師を招き研修を実施。法定研修の実施としても記録されます。',
+    effect:'スタッフ満足度 +12・法定研修✓・疲労 -15',
+    fn:s=>{s.staffSat=cl(s.staffSat+12);s.trainingDoneThisYear=true;s.staffFatigue=cl((s.staffFatigue||0)-15,0,100);} },
+  { id:'interview',  label:'スタッフ個別面談',      emoji:'🗣️', cost:3, cat:'staff',
+    desc:'管理者がスタッフ一人ひとりと話し合い、不満や悩みを聞きます。疲労そのものは下がりませんが、退職リスクを大きく下げる効果があります。',
+    effect:'スタッフ満足度 +10・退職リスク低減',
+    fn:s=>{s.staffSat=cl(s.staffSat+10);s.hiredStaff&&s.hiredStaff.forEach(st=>{st.quitRisk=Math.max(0,(st.quitRisk||0.05)-0.03);});} },
+  { id:'rest_promote', label:'休暇取得促進・シフト見直し', emoji:'🛌', cost:5, cat:'staff',
+    desc:'有給消化を促進し、シフトに余裕を持たせます。職員の体の疲れは休むことでしか回復しません。',
+    effect:'職員疲労 -20・スタッフ満足度 +5',
+    fn:s=>{s.staffFatigue=cl((s.staffFatigue||0)-20,0,100);s.staffSat=cl(s.staffSat+5);} },
+  { id:'certification', label:'職員資格取得支援', emoji:'🎓', cost:12, cat:'staff',
+    desc:'介護福祉士・ケアマネ取得を費用補助。記録の質と職員満足度が上がります。',
+    effect:'スタッフ満足度 +10・記録スコア +8・法定研修✓',
+    fn:s=>{s.staffSat=cl(s.staffSat+10);s.recordScore=cl((s.recordScore||50)+8,0,100);s.trainingDoneThisYear=true;s.staffFatigue=cl((s.staffFatigue||0)-10,0,100);} },
+  // ── 🔧 設備・安全 ──────────────────────────────────────
+  { id:'inspection', label:'設備点検・清掃',        emoji:'🔧', cost:5, cat:'facility',
+    desc:'施設を徹底清掃・設備点検。事故リスクと老朽化リスクが下がります。',
+    effect:'翌月事故確率 -3%・記録スコア +3・設備劣化を抑制',
+    fn:s=>{s.residents.forEach(r=>r.resSat=cl(r.resSat+3));s.safetyBonus=(s.safetyBonus||0)+1;s.recordScore=cl((s.recordScore||50)+3,0,100);s.resSat=avgResSat(s);if(s.equipmentAge){Object.keys(s.equipmentAge).forEach(k=>{s.equipmentAge[k]=Math.max(0,s.equipmentAge[k]-4);});}} },
+  { id:'nearMiss_report', label:'ヒヤリハット報告書作成', emoji:'📋', cost:3, cat:'facility',
+    desc:'事故未遂を記録・分析し再発防止策を立てます。翌月の事故確率が下がります。',
+    effect:'翌月事故確率 -5%・ヒヤリハット未報告数リセット',
+    fn:s=>{s.nearMissPenalty=0;s.safetyBonus=(s.safetyBonus||0)+1;s.recordScore=cl((s.recordScore||50)+4,0,100);} },
+  { id:'care_plan_update', label:'個別支援計画の更新', emoji:'📝', cost:0, cat:'facility',
     desc:'全利用者の個別支援計画（ケアプラン）を更新します。3か月に1回の更新が必要です。実地指導で必ず確認される最重要書類。',
     effect:'記録スコア+8・実地指導採点+10・超過ペナルティリセット',
     fn:s=>{s.recordScore=cl((s.recordScore||50)+8,0,100);s.carePlanLastMonth=s.month;s.carePlanOverdue=0;} },
-  { id:'local_pr', label:'地域向けPR・口コミ促進', emoji:'📢', cost:8,
+  // ── 🤝 地域・連携 ──────────────────────────────────────
+  { id:'pr',         label:'地域PR・チラシ配布',   emoji:'📣', cost:5, cat:'community',
+    desc:'地域に施設を広報し認知度を高めます。',
+    effect:'ケアマネ連携 +8pt',
+    fn:s=>{s.careMgrRel=Math.min(100,(s.careMgrRel||0)+8);} },
+  { id:'caremgr_meeting', label:'担当者会議・ケアプラン更新', emoji:'🤝', cost:0, cat:'community',
+    desc:'ケアマネージャーを招いた担当者会議を開催。ケアプランを更新し連携を強化します。費用不要。',
+    effect:'ケアマネ連携スコア +10・翌月紹介 +1件',
+    fn:s=>{s.careMgrRel=Math.min(100,(s.careMgrRel||0)+10);s.referralBonus=(s.referralBonus||0)+1;} },
+  { id:'doctor_report', label:'主治医への情報提供書送付', emoji:'📄', cost:2, cat:'community',
+    desc:'ご利用者の生活状況・健康状態を主治医に文書で報告。医師との信頼関係が深まります。',
+    effect:'医師連携スコア +8・記録スコア +3',
+    fn:s=>{s.doctorTrust=Math.min(100,(s.doctorTrust||30)+8);s.recordScore=cl((s.recordScore||50)+3,0,100);} },
+  { id:'local_pr', label:'地域向けPR・口コミ促進', emoji:'📢', cost:8, cat:'community',
     desc:'地域包括支援センターや町内会へのPR活動を実施。口コミ評判が上がります。',
     effect:'地域評判+10・来月依頼+1件',
     fn:s=>{s.reputation=Math.min(100,(s.reputation||50)+10);s.referralBonus=(s.referralBonus||0)+1;} },
@@ -4338,29 +4341,99 @@ function managementTab() {
     const actDone = S.actionsThisMonth||[];
     const actMax  = S.actionsMax||2;
     const actLeft = actMax - actDone.length;
-    h+=`<div class="card"><h2>🗓️ 今月の施策 <span style="font-size:12px;font-weight:400;color:var(--sub)">（残り${actLeft}/${actMax}回）</span></h2>`;
-    if(actLeft===0){
-      h+=`<div class="good-box" style="margin-bottom:6px">✅ 今月の施策は完了です。「次の月へ」を押してください。</div>`;
-    } else {
-      h+=`<div class="sub" style="font-size:12px;margin-bottom:8px">毎月${actMax}つまで施策を実行できます（ステージが上がると増えます）。費用は即時引き落とされます。</div>`;
+    // ── おすすめ自動選出ロジック ──────────────────────────
+    function pickRecommended(s, done){
+      const scores = MONTHLY_ACTIONS
+        .filter(ac => !done.includes(ac.id))
+        .map(ac => {
+          let score = 0;
+          const resSat  = s.resSat  || 70;
+          const staffSat = s.staffSat || 70;
+          const fatigue  = s.staffFatigue || 0;
+          const recordSc = s.recordScore || 50;
+          const ratio    = staffingRatio ? staffingRatio(s) : 1;
+          const carePlanAge = s.month - (s.carePlanLastMonth || 0);
+          // 利用者満足度が低い → 利用者向け優先
+          if(ac.cat==='resident' && resSat < 65)  score += 30;
+          if(ac.cat==='resident' && resSat < 50)  score += 20;
+          // スタッフ疲労が高い → 休暇・面談優先
+          if(ac.id==='rest_promote' && fatigue > 50) score += 40;
+          if(ac.id==='interview'    && staffSat < 60) score += 35;
+          // ケアプランが3か月以上更新なし → 最優先
+          if(ac.id==='care_plan_update' && carePlanAge >= 3) score += 50;
+          // 記録スコアが低い → 記録系優先
+          if((ac.id==='nearMiss_report'||ac.id==='inspection') && recordSc < 55) score += 25;
+          // ケアマネ連携が低い → 連携系優先
+          if(ac.cat==='community' && (s.careMgrRel||0) < 50) score += 20;
+          // 安全ボーナスなし → 点検優先
+          if(ac.id==='inspection' && !(s.safetyBonus)) score += 15;
+          // 費用ゼロは常に高評価
+          if(ac.cost === 0) score += 10;
+          // 資金不足は除外
+          if(s.funds < ac.cost) score = -999;
+          return { ac, score };
+        })
+        .filter(x => x.score > -999)
+        .sort((a,b) => b.score - a.score)
+        .slice(0, 3)
+        .map(x => x.ac.id);
+      return scores;
     }
-    h+=`<div style="display:flex;flex-direction:column;gap:7px">`;
-    MONTHLY_ACTIONS.forEach(ac=>{
-      const done  = actDone.includes(ac.id);
-      const noSlot= !done && actLeft<=0;
-      const noFund= !done && S.funds<ac.cost;
+    const recommended = actLeft > 0 ? pickRecommended(S, actDone) : [];
+
+    function mkActionRow(ac, isDoneList=false){
+      const done   = actDone.includes(ac.id);
+      const noSlot = !done && actLeft <= 0;
+      const noFund = !done && S.funds < ac.cost;
       const disabled = done||noSlot||noFund;
-      h+=`<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;padding:7px 0;border-bottom:1px solid var(--line)">
+      return `<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)">
         <div style="flex:1;min-width:0">
-          <div style="font-weight:700;font-size:13px">${ac.emoji} ${ac.label} <span style="font-size:11px;font-weight:400;color:var(--sub)">-${ac.cost}万円</span></div>
-          <div style="font-size:11px;color:var(--sub);margin-top:1px">${ac.effect}</div>
+          <div style="font-weight:700;font-size:13px">${ac.emoji} ${ac.label}${ac.cost>0?` <span style="font-size:11px;font-weight:400;color:var(--sub)">-${ac.cost}万円</span>`:' <span style="font-size:11px;font-weight:400;color:#16a34a">無料</span>'}</div>
+          <div style="font-size:11px;color:var(--sub);margin-top:2px">${ac.effect}</div>
         </div>
         ${done
-          ? `<span class="chip a" style="flex-shrink:0">✓ 実施済み</span>`
-          : `<button class="btn btn-sm" style="flex-shrink:0;font-size:12px;padding:5px 10px" data-act="do_action" data-id="${ac.id}" ${disabled?'disabled':''}>${noFund?'資金不足':noSlot?'残枠なし':'実施する'}</button>`}
+          ? `<span class="chip a" style="flex-shrink:0">✓ 済</span>`
+          : `<button class="btn btn-sm" style="flex-shrink:0;font-size:12px;padding:5px 10px" data-act="do_action" data-id="${ac.id}" ${disabled?'disabled':''}>${noFund?'資金不足':noSlot?'残枠なし':'実施'}</button>`}
       </div>`;
+    }
+
+    h+=`<div class="card"><h2>🗓️ 今月の施策 <span style="font-size:12px;font-weight:400;color:var(--sub)">（残り${actLeft}/${actMax}回）</span></h2>`;
+    if(actLeft===0){
+      h+=`<div class="good-box" style="margin-bottom:8px">✅ 今月の施策は完了です。「次の月へ」を押してください。</div>`;
+    }
+
+    // ⭐ おすすめセクション
+    if(recommended.length > 0){
+      h+=`<div style="background:#fffbeb;border:1px solid #fcd34d;border-radius:10px;padding:10px 12px;margin-bottom:10px">
+        <div style="font-size:12px;font-weight:700;color:#b45309;margin-bottom:4px">⭐ 今月のおすすめ</div>`;
+      recommended.forEach(id=>{
+        const ac = MONTHLY_ACTIONS.find(a=>a.id===id);
+        if(ac) h += mkActionRow(ac);
+      });
+      h+=`</div>`;
+    }
+
+    // カテゴリ別アコーディオン
+    const CATS = [
+      { key:'resident',  label:'🎉 利用者向け' },
+      { key:'staff',     label:'🧑‍⚕️ スタッフ向け' },
+      { key:'facility',  label:'🔧 設備・安全' },
+      { key:'community', label:'🤝 地域・連携' },
+    ];
+    CATS.forEach(cat=>{
+      const items = MONTHLY_ACTIONS.filter(ac=>ac.cat===cat.key);
+      const doneCount = items.filter(ac=>actDone.includes(ac.id)).length;
+      const catId = 'ac-cat-'+cat.key;
+      h+=`<details style="border:1px solid var(--line);border-radius:10px;margin-bottom:6px;overflow:hidden">
+        <summary style="padding:10px 12px;font-size:13px;font-weight:700;cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;background:var(--card)">
+          <span>${cat.label}</span>
+          <span style="font-size:11px;font-weight:400;color:var(--sub)">${doneCount}/${items.length}件完了</span>
+        </summary>
+        <div style="padding:0 12px 4px">`;
+      items.forEach(ac=>{ h += mkActionRow(ac); });
+      h+=`</div></details>`;
     });
-    h+=`</div></div>`;
+    h+=`</div>`;
   }
 
   // 収支報告書
