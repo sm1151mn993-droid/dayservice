@@ -118,6 +118,15 @@ button:focus-visible{outline:3px solid var(--warm);outline-offset:2px}
 .toast.danger{border-left-color:#ef4444;background:#1c0505}
 .toast.success{border-left-color:#22c55e;background:#051a0d}
 .toast.info{border-left-color:#3b5bdb;background:#050d2e}
+/* ミッドトースト（大型通知） */
+.mid-toast{position:fixed;top:66px;left:50%;transform:translateX(-50%) translateY(-14px) scale(0.9);z-index:300;background:#fff;border-radius:20px;padding:16px 26px 14px;min-width:230px;max-width:88vw;text-align:center;box-shadow:0 12px 48px rgba(0,0,0,0.22);opacity:0;transition:opacity .28s,transform .3s cubic-bezier(.34,1.56,.64,1);pointer-events:none}
+.mid-toast.show{opacity:1;transform:translateX(-50%) translateY(0) scale(1)}
+.mid-toast-big{font-size:32px;font-weight:900;line-height:1.1;letter-spacing:-0.5px}
+.mid-toast-sub{font-size:12px;color:#666;margin-top:6px;font-weight:600}
+.mid-toast.success{border-top:5px solid #22c55e}.mid-toast.success .mid-toast-big{color:#15803d}
+.mid-toast.warn{border-top:5px solid #f59e0b}.mid-toast.warn .mid-toast-big{color:#d97706}
+.mid-toast.danger{border-top:5px solid #ef4444}.mid-toast.danger .mid-toast-big{color:#dc2626}
+.mid-toast.info{border-top:5px solid #3b82f6}.mid-toast.info .mid-toast-big{color:#1d4ed8}
 /* モーダル（案A） */
 .veil{position:fixed;inset:0;z-index:20;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:16px;animation:fadeIn .18s ease both}
 .modal{background:var(--card);border-radius:14px;max-width:440px;width:100%;max-height:88vh;overflow-y:auto;padding:18px;box-shadow:0 12px 40px rgba(0,0,0,.2);animation:scaleIn .2s cubic-bezier(.4,0,.2,1) both}
@@ -270,9 +279,14 @@ button:focus-visible{outline:3px solid var(--warm);outline-offset:2px}
 <div id="app"></div>
 <script>
 // ===== バージョン管理 =====
-const GAME_VERSION = '2.6.0';
+const GAME_VERSION = '2.7.0';
 const CHANGELOG = [
-  { version:'2.6.0', date:'2026年12月', label:'🆕 最新', items:[
+  { version:'2.7.0', date:'2026年12月', label:'🆕 最新', items:[
+    '🔔 評価点・資金の変化通知を大型カード表示に変更（見逃しにくく）',
+    '🎓 OT学生実習に性格バリエーションを追加（将来有望・優秀・学力やや問題あり など6種）',
+    '🏠 3Dジオラマの屋根を撤去し、上から内装・畳が見えるようになった',
+  ]},
+  { version:'2.6.0', date:'2026年12月', label:'', items:[
     '🏯 ホームの3Dジオラマを大幅リニューアル',
     '🌅 夕暮れの温かいオレンジ光・夕焼け空に変更',
     '🪟 格子窓・深い庇・縁台・石燈籠・紅葉を追加',
@@ -1268,6 +1282,17 @@ const EVENTS = [
   };
 })();
 
+// ミッドトースト（大型通知）
+window.showMidToast = function(bigText, subText, type='success') {
+  document.querySelectorAll('.mid-toast').forEach(e=>e.remove());
+  const el = document.createElement('div');
+  el.className = `mid-toast ${type}`;
+  el.innerHTML = `<div class="mid-toast-big">${bigText}</div><div class="mid-toast-sub">${subText}</div>`;
+  document.body.appendChild(el);
+  requestAnimationFrame(()=>requestAnimationFrame(()=>el.classList.add('show')));
+  setTimeout(()=>{ el.classList.remove('show'); setTimeout(()=>el.remove(),350); }, 3400);
+};
+
 // ===== 全画面ビッグ通知 =====
 (function(){
   // CSS を1度だけ注入
@@ -1734,8 +1759,8 @@ function staffingRatio(s) {
   // 外国人スタッフは3か月習熟後は1.0人分、習熟前は0.8人分換算（仮）
   const foreignMod = (s.foreignStaffMonths||0)>=3 ? 1.0 : 0.8;
   // OT=1.3人分、ドライバーは介護力に含まない
-  // OT実習中は学生指導で-0.3人分（指導に手を取られる）
-  const otInternMod = s.otInternship ? -0.3 : 0;
+  // OT実習中は学生指導で充足率低下（性格ペナルティ込み）
+  const otInternMod = s.otInternship ? (-0.3 + (s.otInternship.personality?.mod||0)) : 0;
   let power=(s.staff.caregiver||0)*1.0+(s.staff.nurse||0)*1.5+(s.staff.foreign||0)*foreignMod+(s.staff.ot||0)*1.3+otInternMod;
   // スタッフ成長ボーナス: 中堅(6か月+)=+0.1人分、ベテラン(12か月+)=+0.2人分（累積）
   if(s.hiredStaff) {
@@ -2210,8 +2235,18 @@ function nextMonth() {
 
     // 新規受け入れ依頼の発生（2〜10月・20%確率・実習中でないとき）
     if(isInternSeason && !S.otInternship && !S.otInternOffer && rng()<0.20){
-      const stuNames=['田中 恵','佐藤 優','鈴木 葵','高橋 彩','山田 蓮','中村 海斗','加藤 美咲','吉田 拓海'];
-      S.otInternOffer = stuNames[Math.floor(rng()*stuNames.length)];
+      const stuData=[
+        {name:'田中 恵',   p:{id:'promising',   emoji:'🌟', label:'将来有望',       mod:-0.1,  eval:10, sat:7, offer:0.5,  desc:'素直で吸収力が高く将来の活躍が期待できる'}},
+        {name:'佐藤 優',   p:{id:'diligent',    emoji:'📚', label:'優秀・努力家',   mod: 0.0,  eval:8,  sat:6, offer:0.4,  desc:'記録が丁寧でコツコツと学ぶ真面目な学生'}},
+        {name:'鈴木 葵',   p:{id:'struggling',  emoji:'😅', label:'学力やや問題あり', mod:+0.15, eval:4,  sat:3, offer:0.15, desc:'実習内容についていくのに少し苦労している'}},
+        {name:'高橋 彩',   p:{id:'unique',      emoji:'🎵', label:'個性派',          mod:+0.05, eval:6,  sat:5, offer:0.25, desc:'マイペースで独自の発想を持つ学生'}},
+        {name:'山田 蓮',   p:{id:'eager',       emoji:'💪', label:'熱意はある',      mod: 0.0,  eval:8,  sat:5, offer:0.35, desc:'やる気は満点。技術面はまだ成長途中'}},
+        {name:'中村 海斗', p:{id:'need_support',emoji:'🤔', label:'要サポート',      mod:+0.2,  eval:3,  sat:2, offer:0.1,  desc:'指導員の手が多くかかるが成長を見届ける達成感がある'}},
+        {name:'加藤 美咲', p:{id:'promising',   emoji:'🌟', label:'将来有望',       mod:-0.1,  eval:10, sat:7, offer:0.5,  desc:'センスが良く利用者からも好評の学生'}},
+        {name:'吉田 拓海', p:{id:'diligent',    emoji:'📚', label:'優秀・努力家',   mod: 0.0,  eval:8,  sat:6, offer:0.4,  desc:'観察眼が鋭くリスク管理が上手い'}},
+      ];
+      const stu = stuData[Math.floor(rng()*stuData.length)];
+      S.otInternOffer = {name: stu.name, personality: stu.p};
     }
 
     // 実習進行
@@ -2219,24 +2254,21 @@ function nextMonth() {
       S.otInternship.monthsLeft--;
       L.push(`📚 OT学生実習（${S.otInternship.studentName}さん）進行中 — 残り${S.otInternship.monthsLeft}か月`);
       if(S.otInternship.monthsLeft<=0){
-        // 実習終了：プラス効果
-        S.otInternship=null;
-        S.reputation = Math.min(100,(S.reputation||50)+5);
-        S.evalPoints += 8;
-        S.hiringDifficulty = Math.max(0,(S.hiringDifficulty||20)-5);
+        const pers = S.otInternship.personality || {eval:8, sat:5, offer:0.3, emoji:'🎓', label:''};
         const internName = S._lastInternName||'実習生';
-        L.push(`🎓 OT学生実習が終了しました（口コミ+5・評価点+8・OT採用難度-5）`);
+        S.otInternship=null;
+        S.reputation = Math.min(100,(S.reputation||50)+pers.sat);
+        S.evalPoints += pers.eval;
+        S.hiringDifficulty = Math.max(0,(S.hiringDifficulty||20)-5);
+        L.push(`🎓 OT学生実習が終了しました（口コミ+${pers.sat}・評価点+${pers.eval}・OT採用難度-5）`);
         setTimeout(()=>showBigNotice({
-          emoji:'🎓', title:'OT学生実習が終了しました！',
-          sub:`${internName}さんが2か月の実習を無事修了。<br>施設の口コミが向上し、OTの求人がしやすくなりました。<br><b style="color:#15803d">評価点+8・口コミ+5・採用難度-5</b>`,
+          emoji:'🎓', title:`OT学生実習が終了しました！`,
+          sub:`${pers.emoji}${pers.label?'【'+pers.label+'】':''}${internName}さんが2か月の実習を無事修了。<br><b style="color:#15803d">評価点+${pers.eval}・口コミ+${pers.sat}・採用難度-5</b>`,
           type:'success', duration:5000,
         }),300);
-        // 30%確率で無料採用オファー
-        if(rng()<0.30){
-          setTimeout(()=>{
-            S._internGradOffer = internName;
-            render();
-          },800);
+        // 性格に応じた就職オファー確率
+        if(rng()<(pers.offer||0.3)){
+          setTimeout(()=>{ S._internGradOffer = internName; render(); },800);
         }
       }
     }
@@ -2549,14 +2581,14 @@ function nextMonth() {
     // 通常トースト（軽微な変化）
     const fundsDiff = S.funds - _snap.funds;
     if(fundsDiff <= -50 && S.funds >= 50)
-      showToast(`💸 資金が${Math.abs(Math.round(fundsDiff))}万円減りました（残り${fmt(S.funds)}）`, 'danger');
+      showMidToast(`💸 −${Math.abs(Math.round(fundsDiff))}万円`, `資金が減りました（残り${fmt(S.funds)}）`, 'danger');
     else if(fundsDiff >= 50)
-      showToast(`💰 収支プラス！今月+${Math.round(fundsDiff)}万円（残り${fmt(S.funds)}）`, 'success');
+      showMidToast(`💰 +${Math.round(fundsDiff)}万円`, `今月の収支プラス（残り${fmt(S.funds)}）`, 'success');
     const evalDiff = Math.floor(S.evalPoints) - _snap.evalPoints;
     if(evalDiff >= 5)
-      showToast(`📈 評価点が+${evalDiff}点上がりました（合計${Math.floor(S.evalPoints)}点）`, 'success');
+      showMidToast(`📈 +${evalDiff}点`, `評価点が上がりました（合計${Math.floor(S.evalPoints)}点）`, 'success');
     else if(evalDiff <= -5)
-      showToast(`📉 評価点が${evalDiff}点下がりました（合計${Math.floor(S.evalPoints)}点）`, 'warn');
+      showMidToast(`📉 ${evalDiff}点`, `評価点が下がりました（合計${Math.floor(S.evalPoints)}点）`, 'warn');
     const satDiff = (S.resSat||50) - _snap.resSat;
     if(satDiff <= -10)
       showToast(`😟 利用者満足度が${Math.abs(satDiff)}ポイント低下（現在${S.resSat||50}点）`, 'warn');
@@ -2975,8 +3007,10 @@ function act(a, id) {
     if(!veteranOt){
       showToast('⚠️ 実習指導者資格を持つOT（勤続12か月以上）が必要です','warn');
     } else {
-      const name = typeof S.otInternOffer==='string' ? S.otInternOffer : '実習生';
-      S.otInternship = {monthsLeft:2, studentName:name};
+      const ofr = S.otInternOffer;
+      const name = typeof ofr==='object' ? ofr.name : (typeof ofr==='string' ? ofr : '実習生');
+      const pers = typeof ofr==='object' ? ofr.personality : null;
+      S.otInternship = {monthsLeft:2, studentName:name, personality:pers};
       S._lastInternName = name;
       S.otInternOffer = false;
       S.log.unshift(`📚 OT学生実習を受け入れました（${name}さん・2か月間）。実習中はOTの稼働が低下します`);
@@ -3700,20 +3734,24 @@ function requestsTab() {
 
   // OT学生実習受け入れ依頼
   if(S.otInternOffer && !S.otInternship){
-    const stuName = typeof S.otInternOffer==='string'?S.otInternOffer:'実習生';
+    const ofr = S.otInternOffer;
+    const stuName = typeof ofr==='object' ? ofr.name : (typeof ofr==='string' ? ofr : '実習生');
+    const pers = typeof ofr==='object' ? ofr.personality : null;
     const veteranOt = (S.hiredStaff||[]).find(st=>st.type==='ot'&&(st.monthsWorked||0)>=12);
+    const penaltyStr = pers ? `${(-0.3+(pers.mod||0)).toFixed(2)}人分` : '-0.30人分';
     h+=`<div class="card" style="border:2px solid #6366f1">
       <div style="font-weight:700;font-size:14px;margin-bottom:6px">📚 OT学生実習の受け入れ依頼</div>
       <div style="font-size:13px;margin-bottom:8px">
-        養成校から作業療法士学生（<b>${stuName}</b>さん）の実習受け入れ依頼が届いています。<br>
+        養成校から作業療法士学生（<b>${stuName}</b>さん）の実習受け入れ依頼が届いています。
+        ${pers?`<span style="display:inline-block;margin-left:6px;background:#ede9fe;color:#5b21b6;border-radius:8px;padding:2px 8px;font-size:12px;font-weight:700">${pers.emoji} ${pers.label}</span>`:''}
+        <br><span style="font-size:12px;color:#555">${pers?pers.desc:''}</span><br>
         <b>期間：2か月間</b>
       </div>
       <div class="info-box" style="font-size:12px;margin-bottom:8px">
-        <b>⚠️ マイナス：</b> 実習中はOTが学生指導に手を取られ、充足率が-0.3人分低下します。<br>
-        <b>✅ プラス：</b> 修了後に口コミ+5・評価点+8・OT採用難度-5。<br>
-        　　30%の確率で卒業後に<b>採用費無料</b>でOTとして就職オファーが来ます。<br>
-        <b>📋 要件：</b> 実習指導者（勤続12か月以上のOT）が必要です。<br>
-        　　（厚労省基準：臨床実習指導者講習会修了のOTが対象）
+        <b>⚠️ マイナス：</b> 実習中はOTの充足率が<b>${penaltyStr}</b>低下します。<br>
+        <b>✅ プラス：</b> 修了後に口コミ+${pers?pers.sat:5}・評価点+${pers?pers.eval:8}・OT採用難度-5。<br>
+        　　<b>${pers?Math.round((pers.offer||0.3)*100):30}%</b>の確率で卒業後に<b>採用費無料</b>でOTとして就職オファーが来ます。<br>
+        <b>📋 要件：</b> 実習指導者（勤続12か月以上のOT）が必要です。
       </div>
       ${!veteranOt?`<div style="color:#dc2626;font-size:12px;margin-bottom:6px">⛔ 現在、指導者資格を持つOT（勤続12か月以上）が在籍していません。受け入れ不可。</div>`:''}
       <div style="display:flex;gap:8px">
@@ -5186,22 +5224,6 @@ function render() {
     add(mkBox(wT,wH,10.4,wallMat),  6,wH/2,0);  // 右壁
     add(mkBox(0.15,wH*0.8,5,stdMat({color:0xe8e0d4})), 0,wH*0.4,-1.5); // 内仕切り
 
-    // ===== 庇（4面・深い軒） =====
-    const eD=0.95, eH=0.09;
-    const eaveMat=stdMat({color:0x9b6e30,roughness:0.75});
-    add(mkBox(13.0,eH,eD,eaveMat), 0,wH+eH/2, 4.6+eD/2);  // 前
-    add(mkBox(13.0,eH,eD,eaveMat), 0,wH+eH/2,-4.6-eD/2);  // 後
-    add(mkBox(eD,eH,10.4+eD*2,eaveMat), -6-eD/2,wH+eH/2,0); // 左
-    add(mkBox(eD,eH,10.4+eD*2,eaveMat),  6+eD/2,wH+eH/2,0); // 右
-    // 垂木（前面）
-    for(let i=-5;i<=5;i+=1.5){
-      const rf=mkBox(0.06,0.06,eD,dkWoodMat);
-      rf.position.set(i,wH-0.05,4.6+eD/2); rf.userData.fac=true; _scene.add(rf);
-    }
-    // 鼻隠し（庇前端の横板）
-    add(mkBox(13.4,0.22,0.1,dkWoodMat), 0,wH+0.08, 4.6+eD);
-    add(mkBox(13.4,0.22,0.1,dkWoodMat), 0,wH+0.08,-4.6-eD);
-
     // ===== 窓（格子窓） =====
     [-3,0,3].forEach(wx=>{
       const w=mkWindow(1.0,0.65); w.position.set(wx,1.1,-4.53); fac(w); _scene.add(w);
@@ -5214,17 +5236,11 @@ function render() {
       const w=mkWindow(1.0,0.65); w.position.set(wx,wy,wz); fac(w); _scene.add(w);
     });
 
-    // ===== 切妻屋根 =====
-    const roofW=12.5, roofH=1.2, roofD=11.0;
-    const roof=mkGableRoof(roofW,roofH,roofD,roofMat);
-    roof.position.set(-roofW/2, wH, 5.5); fac(roof); _scene.add(roof);
-    const gf=mkGable(roofW,roofH,gableMat); gf.position.set(0,wH,4.6); fac(gf); _scene.add(gf);
-    const gb=mkGable(roofW,roofH,gableMat); gb.position.set(0,wH,-4.6); gb.rotation.y=Math.PI; fac(gb); _scene.add(gb);
-    // 大棟（頂部・白帯）
-    add(mkBox(13,0.14,0.14,stdMat({color:0xe8e0d0,roughness:0.6})), 0,wH+roofH-0.07,0.5);
-    // 破風板
-    add(mkBox(roofW+0.5,0.1,0.1,stdMat({color:0x8b7050,roughness:0.8})), 0,wH,4.6);
-    add(mkBox(roofW+0.5,0.1,0.1,stdMat({color:0x8b7050,roughness:0.8})), 0,wH,-4.6);
+    // 壁上端の横木（屋根なし版・笠木）
+    add(mkBox(12.4,0.1,0.1,stdMat({color:0x8b7050,roughness:0.8})), 0,wH+0.05,4.6);
+    add(mkBox(12.4,0.1,0.1,stdMat({color:0x8b7050,roughness:0.8})), 0,wH+0.05,-4.6);
+    add(mkBox(0.1,0.1,10.6,stdMat({color:0x8b7050,roughness:0.8})), -6,wH+0.05,0);
+    add(mkBox(0.1,0.1,10.6,stdMat({color:0x8b7050,roughness:0.8})),  6,wH+0.05,0);
 
     // ===== 縁台（玄関前デッキ） =====
     add(mkBox(5.5,0.16,1.0,stdMat({color:0xc8a060,roughness:0.65})), -1.0,0.08,5.3);
