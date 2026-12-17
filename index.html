@@ -279,9 +279,15 @@ button:focus-visible{outline:3px solid var(--warm);outline-offset:2px}
 <div id="app"></div>
 <script>
 // ===== バージョン管理 =====
-const GAME_VERSION = '3.2.0';
+const GAME_VERSION = '3.3.0';
 const CHANGELOG = [
-  { version:'3.2.0', date:'2026年12月', label:'🆕 最新', items:[
+  { version:'3.3.0', date:'2026年12月', label:'🆕 最新', items:[
+    '✅ 施策選択に確認ダイアログを追加（誤タップ防止・費用と効果を事前確認）',
+    '🏋 機能訓練加算・入浴加算のクリア条件を詳細バッジで表示（OT/看護充足状況を一覧）',
+    '📢 OT重要性イベント3種を追加（機能訓練強化月間・退院後リハビリ相談・行政機能訓練指導）',
+    '💡 スタッフ管理画面に職種バランスのヒントを追加（OT・看護の役割と効果を案内）',
+  ]},
+  { version:'3.2.0', date:'2026年12月', items:[
     '⭐ 施策に「今月のおすすめ3件」自動選出機能を追加（状況に応じて変化）',
     '📂 施策をカテゴリ別アコーディオン表示に変更（利用者向け/スタッフ向け/設備・安全/地域・連携）',
     '🗂️ カテゴリごとに完了件数を表示',
@@ -1331,6 +1337,45 @@ const EVENTS = [
       s._lastEventText=`🎯 【伝説のビンゴ】レクのビンゴ大会で、2時間経っても誰もビンゴにならず。「そんなはずない」と職員がカードを確認したら、番号の読み上げを間違えていたことが発覚。でも「このビンゴが一番楽しかった！」と全員が大笑い（満足度+10）`;
       s.resSat=cl(s.resSat+10);
       s.staffSat=cl(s.staffSat+3);
+    }
+  },
+
+  // ── OT重要性イベント（Aオプション: OT在籍で恩恵・いなくても罰なし）──
+  { id:'ot_rehab_month', prob:0.12, good:true, text:'',
+    fn:s=>{
+      const hasOT=(s.staff.ot||0)>=1;
+      if(hasOT){
+        s._lastEventText=`🏋 【機能訓練強化月間】自治体から「機能訓練強化月間」の案内が届いた。OTの${s._otName||'作業療法士'}さんが中心となり、全利用者の訓練プログラムを刷新。地域のケアマネからも「あの施設は本格的だ」と評判が広まった（利用者満足度+15・評価点+5・ケアマネ連携+8）`;
+        s.resSat=cl(s.resSat+15); s.evalPoints+=5; s.careMgrRel=Math.min(100,(s.careMgrRel||0)+8);
+        showMidToast&&showMidToast('機能訓練強化月間！','OTの活躍で評判が上がった','success');
+      } else {
+        s._lastEventText=`🏋 【機能訓練強化月間】自治体から「機能訓練強化月間」の案内が届いた。しかし、OT・PT・STが在籍していないため、本格的なプログラムの実施はできなかった。ケアマネから「機能訓練はやっていますか？」と問い合わせがあった（影響なし・ただし機会損失）`;
+      }
+    }
+  },
+  { id:'ot_discharge_support', prob:0.08, good:true, text:'',
+    fn:s=>{
+      const hasOT=(s.staff.ot||0)>=1;
+      if(hasOT&&s.residents.length<s.capacity){
+        // OT在籍時: 退院後の高単価利用者を受け入れられる
+        const newRes={
+          name:'退院後リハビリ利用者',
+          level:Math.min(5,3+Math.floor(Math.random()*2)),
+          resSat:70, familySat:75, monthSinceDec:0,
+          birthMonth:1+Math.floor(Math.random()*12),
+          isDischargeCase:true,
+        };
+        newRes.income=Math.round([0,9,11,13,15,18][newRes.level]*1.1); // OT対応で単価1割増
+        newRes.staff=([0,0.2,0.3,0.4,0.55,0.7])[newRes.level];
+        const rn=['鈴木','田中','山本'][Math.floor(Math.random()*3)];
+        const gn=['ヒロシ','カズオ','テルオ'][Math.floor(Math.random()*3)];
+        newRes.name=rn+' '+gn;
+        s.residents.push(newRes);
+        s._lastEventText=`🏥 【退院後リハビリ相談】近くの病院から「退院後のリハビリに通えるデイサービスを探している」と相談が来た。OTが在籍しているため受け入れOKとなり、${newRes.name}さん（要介護${newRes.level}）が利用開始（単価通常より1割高め）`;
+        showMidToast&&showMidToast('退院後リハビリ相談！','OT在籍で特別利用者を受入れた','success');
+      } else if(!hasOT){
+        s._lastEventText=`🏥 【退院後リハビリ相談】近くの病院から「退院後のリハビリができるデイサービスを探している」と相談が来た。しかしOTが在籍していないため、お断りせざるを得なかった…（影響なし・機会損失）`;
+      }
     }
   },
 ];
@@ -2450,6 +2495,20 @@ function nextMonth() {
     S.trainingDoneThisYear = false;
   }
 
+  // ■ 機能訓練強化指導（年1回・毎年6月）
+  if(S.month>0 && S.month%12===6){
+    const hasOT=(S.staff.ot||0)>=1;
+    if(hasOT){
+      L.push('🏋 【行政 機能訓練強化指導】自治体から機能訓練の取り組み状況について確認があった。OTが在籍し計画書も整備されていたため高評価（記録スコア+10）');
+      S.recordScore=cl((S.recordScore||50)+10,0,100);
+      showToast('🏋 機能訓練指導：OT在籍で高評価！', 'success');
+    } else {
+      L.push('🏋 【行政 機能訓練強化指導】自治体から機能訓練の取り組み状況について確認があった。OT・PT・STが在籍しておらず、機能訓練計画書の整備が不十分と指摘された（記録スコア-5）');
+      S.recordScore=cl((S.recordScore||50)-5,0,100);
+      showToast('⚠️ 機能訓練指導：OT不在で指摘あり', 'warn');
+    }
+  }
+
   // ■ 実地指導・監査（現実の頻度に準拠）
   // 集団指導：毎年3月に通知のみ（現地訪問なし・費用なし）
   if(S.month>0 && S.month%12===3) {
@@ -3436,14 +3495,24 @@ function act(a, id) {
 
   // 月次アクション実行
   if(a==='do_action'){
+    // 確認モーダルを表示（実行はconfirm_actionで）
     const action=MONTHLY_ACTIONS.find(x=>x.id===id);
     if(!action) {render();return;}
-    if((S.actionsThisMonth||[]).includes(id)){render();return;} // 同じ施策は1月1回
-    if((S.actionsThisMonth||[]).length>=(S.actionsMax||2)){render();return;} // 上限
+    if((S.actionsThisMonth||[]).includes(id)){render();return;}
+    if((S.actionsThisMonth||[]).length>=(S.actionsMax||2)){render();return;}
     if(S.funds<action.cost){S.modal='noFunds';render();return;}
-    S.funds-=action.cost;
-    S.actionsThisMonth=[...(S.actionsThisMonth||[]),id];
-    action.fn(S);
+    S.modal='confirmAction';
+    S._pendingActionId=id;
+    render();return;
+  }
+  if(a==='confirm_action'){
+    const action=MONTHLY_ACTIONS.find(x=>x.id===S._pendingActionId);
+    if(action&&!(S.actionsThisMonth||[]).includes(action.id)&&(S.actionsThisMonth||[]).length<(S.actionsMax||2)&&S.funds>=action.cost){
+      S.funds-=action.cost;
+      S.actionsThisMonth=[...(S.actionsThisMonth||[]),action.id];
+      action.fn(S);
+    }
+    S.modal=null; S._pendingActionId=null;
   }
 
   // ① 訪問営業（ケアマネ連携スコアUP）
@@ -4182,6 +4251,16 @@ function fieldTab() {
     </div>
   </div>
 
+  <div style="margin-top:10px;padding:9px 11px;background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;font-size:11px;color:#78350f">
+    <div style="font-weight:700;margin-bottom:4px">💡 職種バランスのヒント</div>
+    <div style="line-height:1.6">
+      <span style="${(S.staff.ot||0)>=1?'color:#16a34a':'color:#b45309'}">🏋 OT（作業療法士）${(S.staff.ot||0)>=1?'✅ 在籍中':'未在籍'}</span> —
+      <b>機能訓練加算Ⅰb・入浴加算Ⅱ・行政指導</b>で活躍。介護職員だけでは取れない加算がある。<br>
+      <span style="${(S.staff.nurse||0)>=1?'color:#16a34a':'color:#b45309'}">🩺 看護職員${(S.staff.nurse||0)>=1?'✅ 在籍中':'未在籍'}</span> —
+      <b>口腔機能向上加算・入浴加算Ⅱ・医療対応</b>に必要。医師連携スコアにも影響。
+    </div>
+  </div>
+
   ${(S.hiredStaff&&S.hiredStaff.length>0)?`
   <div style="margin-top:10px;padding:8px 10px;background:rgba(99,102,241,0.06);border-radius:8px;border:1px solid rgba(99,102,241,0.2)">
     <div style="font-size:12px;font-weight:700;color:#4f46e5;margin-bottom:6px">👤 個別採用スタッフ（${S.hiredStaff.length}名）</div>
@@ -4735,12 +4814,40 @@ function managementTab() {
   KAZAN.forEach(kz=>{
     const taken = S.kazan&&S.kazan[kz.id];
     const meetsReq = kz.check(S);
+    // 機能訓練加算・入浴加算は詳細な条件チェックを表示
+    let condDetails = '';
+    if(kz.id==='kinou1'||kz.id==='kinou2'){
+      const hasOT = (S.staff.ot||0)>=1;
+      const hasKinou1 = !!(S.kazan&&S.kazan.kinou1);
+      const recOk = (S.recordScore||50)>=60;
+      if(kz.id==='kinou1'){
+        condDetails = `<div style="font-size:11px;margin-top:4px;display:flex;flex-direction:column;gap:2px">
+          <span style="${hasOT?'color:#16a34a':'color:#dc2626'}">　${hasOT?'✅':'❌'} 作業療法士(OT) ${S.staff.ot||0}名 / 1名以上必要</span>
+          <span style="color:#888;font-size:10px">　💡 採用: 現場タブ → 作業療法士</span>
+        </div>`;
+      } else {
+        condDetails = `<div style="font-size:11px;margin-top:4px;display:flex;flex-direction:column;gap:2px">
+          <span style="${hasKinou1?'color:#16a34a':'color:#dc2626'}">　${hasKinou1?'✅':'❌'} 個別機能訓練加算Ⅰb 取得済み</span>
+          <span style="${recOk?'color:#16a34a':'color:#dc2626'}">　${recOk?'✅':'❌'} 記録スコア ${S.recordScore||50} / 60以上必要</span>
+        </div>`;
+      }
+    }
+    if(kz.id==='nyuuyoku'){
+      const hasNurse = (S.staff.nurse||0)>=1;
+      const hasOT    = (S.staff.ot||0)>=1;
+      condDetails = `<div style="font-size:11px;margin-top:4px;display:flex;flex-direction:column;gap:2px">
+        <span style="${hasNurse?'color:#16a34a':'color:#dc2626'}">　${hasNurse?'✅':'❌'} 看護職員(nurse) ${S.staff.nurse||0}名 / 1名以上必要</span>
+        <span style="${hasOT?'color:#16a34a':'color:#dc2626'}">　${hasOT?'✅':'❌'} 作業療法士(OT) ${S.staff.ot||0}名 / 1名以上必要</span>
+        <span style="color:#888;font-size:10px">　💡 OTが入浴環境を評価・個別計画を作成します</span>
+      </div>`;
+    }
     h+=`<div style="display:flex;justify-content:space-between;align-items:flex-start;padding:9px 0;border-bottom:1px solid var(--line);gap:8px">
       <div style="flex:1;min-width:0">
-        <div style="font-weight:700;font-size:13px">${kz.emoji} ${kz.label}</div>
+        <div style="font-weight:700;font-size:13px">${kz.emoji} ${kz.label}${!taken&&!meetsReq?' <span style="font-size:10px;color:#dc2626">⚠️ 条件未達</span>':''}</div>
         <div style="font-size:11px;color:var(--sub);margin-top:2px">${kz.desc}</div>
+        ${condDetails}
         <div style="font-size:11px;margin-top:3px">
-          ${taken?`<span class="chip a">算定中 +${kz.monthlyInc}万円/月</span>`:`<span class="chip ${meetsReq?'':'r'}">条件: ${kz.cond}</span>`}
+          ${taken?`<span class="chip a">算定中 +${kz.monthlyInc}万円/月</span>`:(!condDetails?`<span class="chip ${meetsReq?'':'r'}">条件: ${kz.cond}</span>`:'')}
         </div>
       </div>
       <div style="flex-shrink:0">
@@ -4811,6 +4918,29 @@ function managementTab() {
 // ===== モーダル =====
 function modal() {
   if(!S.modal) return '';
+
+  if(S.modal==='confirmAction'){
+    const ac=MONTHLY_ACTIONS.find(x=>x.id===S._pendingActionId);
+    if(!ac) return '';
+    return `<div class="veil"><div class="modal" style="max-width:340px">
+      <h2 style="margin:0 0 10px">${ac.emoji} ${ac.label}</h2>
+      <div style="font-size:13px;color:var(--sub);margin-bottom:12px">${ac.desc}</div>
+      <div style="background:var(--bg);border-radius:8px;padding:10px 12px;margin-bottom:14px;font-size:13px">
+        <div style="display:flex;justify-content:space-between;margin-bottom:4px">
+          <span style="color:var(--sub)">費用</span>
+          <b style="color:${ac.cost>0?'#dc2626':'#16a34a'}">${ac.cost>0?'-'+ac.cost+'万円':'無料'}</b>
+        </div>
+        <div style="display:flex;justify-content:space-between">
+          <span style="color:var(--sub)">効果</span>
+          <span style="font-size:12px;text-align:right;max-width:60%">${ac.effect}</span>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button class="btn" style="flex:1;background:#f1f5f9;color:var(--ink)" data-act="close">キャンセル</button>
+        <button class="btn" style="flex:1" data-act="confirm_action">実施する</button>
+      </div>
+    </div></div>`;
+  }
 
   if(S.modal==='update') {
     const logHtml = CHANGELOG.map((v,i)=>`
