@@ -278,9 +278,13 @@ button:focus-visible{outline:3px solid var(--warm);outline-offset:2px}
 <div id="app"></div>
 <script>
 // ===== バージョン管理 =====
-const GAME_VERSION = '3.3.0';
+const GAME_VERSION = '3.4.0';
 const CHANGELOG = [
-  { version:'3.3.0', date:'2026年12月', label:'🆕 最新', items:[
+  { version:'3.4.0', date:'2026年12月', label:'🆕 最新', items:[
+    '🕊️ 超激レア看護師「ナカニシ みすゞ」を追加（事故確率半減・医師連携と満足度が毎月アップ）',
+    '🎲 レアキャラ3人の出現率を5%（20回に1回）にアップ。在籍中のキャラは再出現しません',
+  ]},
+  { version:'3.3.0', date:'2026年12月', items:[
     '✅ 施策選択に確認ダイアログを追加（誤タップ防止・費用と効果を事前確認）',
     '🏋 機能訓練加算・入浴加算のクリア条件を詳細バッジで表示（OT/看護充足状況を一覧）',
     '📢 OT重要性イベント3種を追加（機能訓練強化月間・退院後リハビリ相談・行政機能訓練指導）',
@@ -880,14 +884,12 @@ function mkCandidate(type) {
 
 function generateJobBoard(type) {
   const candidates = [];
-  // 超激レアスタッフ共通：年末（11・12・1月）は×2、ステージ4以上は×3、最大5倍
-  const currentMonth = ((S.month-1) % 12) + 1; // 1〜12
-  const isYearEnd = (currentMonth===11||currentMonth===12||currentMonth===1);
-  const isHighStage = (S.stage||1) >= 4;
-  const rareMult = (isYearEnd?2:1) * (isHighStage?3:1);
+  // 超激レアスタッフ共通：該当職種の求人を開くたび5%（20回に1回）。在籍中は再出現しない
+  const RARE_PROB = 0.05;
+  const inOffice = flag => (S.hiredStaff||[]).some(st=>st[flag]);
 
-  // ハヤミ リョウヘイ：送迎ドライバーのみ 0.3% 出現（超激レア）
-  if(type === 'driver' && rng() < 0.003 * rareMult) {
+  // ハヤミ リョウヘイ：送迎ドライバーのみ出現（超激レア）
+  if(type === 'driver' && !inOffice('isHayamiRyohei') && rng() < RARE_PROB) {
     candidates.push({
       id: nextId++, name:'ハヤミ リョウヘイ（送迎ドライバー）', type: 'driver',
       skill:'SSS',
@@ -902,8 +904,8 @@ function generateJobBoard(type) {
     });
   }
 
-  // ノジマ トモヒロ：作業療法士のみ 0.3% 出現（超激レア）
-  if(type === 'ot' && rng() < 0.003 * rareMult) {
+  // ノジマ トモヒロ：作業療法士のみ出現（超激レア）
+  if(type === 'ot' && !inOffice('isNojimaTomohiro') && rng() < RARE_PROB) {
     candidates.push({
       id: nextId++, name:'ノジマ トモヒロ（作業療法士）', type: 'ot',
       skill:'SSS',
@@ -915,6 +917,21 @@ function generateJobBoard(type) {
       hireCost: 150,  // 採用費（2か月で回収できる水準）
       note:'「短期集中で結果を出します。ただし私を使いこなせる施設は多くない」',
       isNojimaTomohiro: true,
+    });
+  }
+  // ナカニシ みすゞ：看護職員のみ出現（超激レア）
+  if(type === 'nurse' && !inOffice('isNakanishiMisuzu') && rng() < RARE_PROB) {
+    candidates.push({
+      id: nextId++, name:'ナカニシ みすゞ（看護職員）', type: 'nurse',
+      skill:'SSS',
+      personality:{ id:'legend_nurse', label:'伝説の看護師', emoji:'🕊️',
+        quitMod:-1, recordMod:20, resSatMod:12,
+        desc:'小さな異変も見逃さない。その人がいるだけで現場が落ち着くと語り継がれる看護師' },
+      quitRisk: 0.01,
+      salary: 45,
+      hireCost: 150,
+      note:'「顔色ひとつで分かります。大丈夫、私がいますから」',
+      isNakanishiMisuzu: true,
     });
   }
   const count = candidates.length > 0 ? 2 : 3;
@@ -2171,7 +2188,8 @@ function nextMonth() {
     const safetyMod = (S.safetyBonus||0)*0.03 + (S.nutritionBonus||0)*0.01;
     const nearMissRisk = (S.nearMissPenalty||0) * 0.02;
     const doctorMod = ((S.doctorTrust||30)/100)*0.02; // 医師連携が高いと事故リスク低減
-    const accProb = Math.min(0.5, (ratio<1 ? 0.03+(1-ratio)*0.5 : 0.01) + healthRiskMod + nearMissRisk - safetyMod - doctorMod);
+    const accProb = Math.min(0.5, (ratio<1 ? 0.03+(1-ratio)*0.5 : 0.01) + healthRiskMod + nearMissRisk - safetyMod - doctorMod)
+      * ((S.hiredStaff||[]).some(st=>st.isNakanishiMisuzu) ? 0.5 : 1);
     if(rng()<accProb){
       L.push('⚠️ 事故が発生しました（対応費-30万・満足度-10・記録スコア-10）');
       S.funds -= 30;
@@ -2558,6 +2576,14 @@ function nextMonth() {
   S.careMgrRel = Math.max(0, (S.careMgrRel||0) - 2);
   // 医師連携スコアの自然減少（毎月-1）
   S.doctorTrust = Math.max(0, (S.doctorTrust||30) - 1);
+  // ナカニシ みすゞ在籍中の効果
+  if((S.hiredStaff||[]).some(st=>st.isNakanishiMisuzu)){
+    S.doctorTrust = Math.min(100, S.doctorTrust + 5);
+    if(S.residents.length>0){
+      S.residents.forEach(r=>r.resSat=cl(r.resSat+3));
+      S.resSat = avgResSat(S);
+    }
+  }
 
   // 個別支援計画の更新チェック（3か月ごとに更新が必要）
   if(S.residents.length > 0) {
@@ -3407,7 +3433,18 @@ function act(a, id) {
             在籍中は毎月 <b style="color:#15803d;font-size:16px">+150万円</b> の増収ボーナス発動！<br>
             <span style="font-size:12px;color:#92400e;font-weight:700">実質毎月+115万円の純黒字</span><br>
             <span style="font-size:12px;opacity:.8">業界の生きる伝説があなたの施設を選びました</span><br>
-            <span style="font-size:11px;opacity:.6">出現確率 0.3%（OT求人のみ）年末・ST4以上で出やすい</span>`,
+            <span style="font-size:11px;opacity:.6">出現確率 5%（OT求人のみ）</span>`,
+        type:'legendary', duration:7000, confetti:true,
+      }), 200);
+    } else if(cand.isNakanishiMisuzu){
+      S.log.unshift('🕊️ ナカニシ みすゞが入職しました！事故の発生確率が半分になり、医師連携と利用者満足度が毎月上がります');
+      setTimeout(()=>showBigNotice({
+        emoji:'🕊️', title:'ナカニシ みすゞが入職！',
+        sub:`<span style="font-size:13px;font-weight:700;color:#92400e">採用費150万 ／ 月給45万</span><br>
+            在籍中は <b style="color:#15803d;font-size:16px">事故の発生確率が半分</b>！<br>
+            <span style="font-size:12px;color:#92400e;font-weight:700">医師連携スコア毎月+5・利用者満足度毎月+3</span><br>
+            <span style="font-size:12px;opacity:.8">伝説の看護師があなたの施設を支えます</span><br>
+            <span style="font-size:11px;opacity:.6">出現確率 5%（看護職員の求人のみ）</span>`,
         type:'legendary', duration:7000, confetti:true,
       }), 200);
     } else if(cand.isHayamiRyohei){
@@ -3420,7 +3457,7 @@ function act(a, id) {
             在籍中は実地指導・法定研修の蓄積速度が <b style="color:#15803d">50%減</b>！<br>
             <span style="font-size:12px;color:#92400e;font-weight:700">行政対応のプレッシャーが大幅に軽減される</span><br>
             <span style="font-size:12px;opacity:.8">30年のキャリアを持つ業界の伝説が来た</span><br>
-            <span style="font-size:11px;opacity:.6">出現確率 0.3%（ドライバー求人のみ）年末・ST4以上で出やすい</span>`,
+            <span style="font-size:11px;opacity:.6">出現確率 5%（ドライバー求人のみ）</span>`,
         type:'legendary', duration:7000, confetti:true,
       }), 200);
     } else {
@@ -5215,10 +5252,11 @@ function modal() {
       const cost=Math.round(c.hireCost*st.hireMod);
       const qPct=Math.round(c.quitRisk*100);
       const pers=c.personality||{};
-      const isNT = !!c.isNojimaTomohiro;
+      const isNM = !!c.isNakanishiMisuzu;
+      const isNT = !!c.isNojimaTomohiro || isNM;
       const canAfford=S.funds>=cost;
       return `<div style="border:${isNT?'2px solid #d97706':'1px solid var(--line)'};border-radius:12px;padding:10px 12px;margin-bottom:8px;${isNT?'background:linear-gradient(135deg,#fffbeb,#fef3c7);':'background:var(--card);'}animation:cardIn .3s ease">
-        ${isNT?'<div style="font-size:12px;font-weight:700;color:#92400e;margin-bottom:4px">🏅 超激レア！伝説の作業療法士</div>':''}
+        ${isNT?`<div style="font-size:12px;font-weight:700;color:#92400e;margin-bottom:4px">🏅 超激レア！伝説の${isNM?'看護師':'作業療法士'}</div>`:''}
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
           <div style="flex:1;min-width:0">
             <div style="font-weight:700;font-size:14px">${c.name}</div>
@@ -5236,7 +5274,7 @@ function modal() {
             <div style="font-size:11px;color:var(--sub)">採用費 ${isNT?`<span style="color:#d97706;font-weight:700">${cost}万円（高額）</span>`:cost+'万円'}</div>
           </div>
         </div>
-        ${isNT?'<div style="font-size:11px;color:#92400e;font-weight:700;background:#fef3c7;border-radius:6px;padding:5px 8px;margin:6px 0">採用後6か月間 毎月+60万円の増収ボーナス！</div>':''}
+        ${isNT?`<div style="font-size:11px;color:#92400e;font-weight:700;background:#fef3c7;border-radius:6px;padding:5px 8px;margin:6px 0">${isNM?'在籍中は事故の確率が半分・医師連携+5/月・満足度+3/月！':'採用後6か月間 毎月+60万円の増収ボーナス！'}</div>`:''}
         <div style="margin-top:6px">
           <button class="btn btn-sm" data-act="hire_candidate" data-id="${c.id}" ${!canAfford?'disabled':''} style="width:100%;font-size:12px${isNT?';background:linear-gradient(135deg,#d97706,#f59e0b);color:#fff':''}">${isNT?'🏅 採用する（伝説）':canAfford?`採用する（-${cost}万円）`:'資金不足'}</button>
         </div>
