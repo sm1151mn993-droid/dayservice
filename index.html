@@ -278,9 +278,12 @@ button:focus-visible{outline:3px solid var(--warm);outline-offset:2px}
 <div id="app"></div>
 <script>
 // ===== バージョン管理 =====
-const GAME_VERSION = '3.4.0';
+const GAME_VERSION = '3.4.1';
 const CHANGELOG = [
-  { version:'3.4.0', date:'2026年12月', label:'🆕 最新', items:[
+  { version:'3.4.1', date:'2026年12月', label:'🆕 最新', items:[
+    '🏅 ノジマの求人カードの説明を実際の効果（在籍中ずっと毎月+150万円）に修正',
+  ]},
+  { version:'3.4.0', date:'2026年12月', items:[
     '🕊️ 超激レア看護師「ナカニシ みすゞ」を追加（事故確率半減・医師連携と満足度が毎月アップ）',
     '🎲 レアキャラ3人の出現率を5%（20回に1回）にアップ。在籍中のキャラは再出現しません',
   ]},
@@ -5274,7 +5277,7 @@ function modal() {
             <div style="font-size:11px;color:var(--sub)">採用費 ${isNT?`<span style="color:#d97706;font-weight:700">${cost}万円（高額）</span>`:cost+'万円'}</div>
           </div>
         </div>
-        ${isNT?`<div style="font-size:11px;color:#92400e;font-weight:700;background:#fef3c7;border-radius:6px;padding:5px 8px;margin:6px 0">${isNM?'在籍中は事故の確率が半分・医師連携+5/月・満足度+3/月！':'採用後6か月間 毎月+60万円の増収ボーナス！'}</div>`:''}
+        ${isNT?`<div style="font-size:11px;color:#92400e;font-weight:700;background:#fef3c7;border-radius:6px;padding:5px 8px;margin:6px 0">${isNM?'在籍中は事故の確率が半分・医師連携+5/月・満足度+3/月！':'在籍中はずっと毎月+150万円の増収ボーナス！'}</div>`:''}
         <div style="margin-top:6px">
           <button class="btn btn-sm" data-act="hire_candidate" data-id="${c.id}" ${!canAfford?'disabled':''} style="width:100%;font-size:12px${isNT?';background:linear-gradient(135deg,#d97706,#f59e0b);color:#fff':''}">${isNT?'🏅 採用する（伝説）':canAfford?`採用する（-${cost}万円）`:'資金不足'}</button>
         </div>
