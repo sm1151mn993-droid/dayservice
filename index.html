@@ -278,9 +278,14 @@ button:focus-visible{outline:3px solid var(--warm);outline-offset:2px}
 <div id="app"></div>
 <script>
 // ===== バージョン管理 =====
-const GAME_VERSION = '3.4.1';
+const GAME_VERSION = '3.5.0';
 const CHANGELOG = [
-  { version:'3.4.1', date:'2026年12月', label:'🆕 最新', items:[
+  { version:'3.5.0', date:'2026年12月', label:'🆕 最新', items:[
+    '🌟 超激レア介護士「藤原 マーヤ」を追加（他のレアキャラがいると介護力3倍）',
+    '💥 レアキャラ4人が揃うと爆裂アップ（全員の能力5倍）',
+    '🚐 ハヤミの効果は在籍中のみに修正',
+  ]},
+  { version:'3.4.1', date:'2026年12月', items:[
     '🏅 ノジマの求人カードの説明を実際の効果（在籍中ずっと毎月+150万円）に修正',
   ]},
   { version:'3.4.0', date:'2026年12月', items:[
@@ -935,6 +940,21 @@ function generateJobBoard(type) {
       hireCost: 150,
       note:'「顔色ひとつで分かります。大丈夫、私がいますから」',
       isNakanishiMisuzu: true,
+    });
+  }
+  // 藤原 マーヤ：介護職員のみ出現（超激レア）
+  if(type === 'caregiver' && !inOffice('isFujiwaraMaya') && rng() < RARE_PROB) {
+    candidates.push({
+      id: nextId++, name:'藤原 マーヤ（介護職員）', type: 'caregiver',
+      skill:'SSS',
+      personality:{ id:'legend_care', label:'伝説の介護士', emoji:'🌟',
+        quitMod:-1, recordMod:10, resSatMod:10,
+        desc:'普段は自然体。伝説の仲間が集まるほど、秘めた力を発揮すると噂される' },
+      quitRisk: 0.01,
+      salary: 30,
+      hireCost: 150,
+      note:'「仲間がいれば、私はもっと頑張れます」',
+      isFujiwaraMaya: true,
     });
   }
   const count = candidates.length > 0 ? 2 : 3;
@@ -1908,6 +1928,19 @@ function mkReq(s) {
 function totalRequired(s) {
   return s.residents.reduce((a,r)=>a+r.requiredStaff, 0);
 }
+// レアキャラのコンプリート判定（在籍中のスタッフだけで数える）
+const RARE_FLAGS = ['isNojimaTomohiro','isHayamiRyohei','isNakanishiMisuzu','isFujiwaraMaya'];
+function hasRare(s, flag){ return (s.hiredStaff||[]).some(st=>st[flag]); }
+function rareComplete(s){ return RARE_FLAGS.every(f=>hasRare(s,f)); }
+function rareBoost(s){ return rareComplete(s) ? 5 : 1; }
+// マーヤの介護力: 通常1人分、他のレアキャラがいれば3人分、4人揃うと15人分
+function mayaPower(s){
+  if(!hasRare(s,'isFujiwaraMaya')) return 0;
+  if(rareComplete(s)) return 15;
+  return RARE_FLAGS.some(f=>f!=='isFujiwaraMaya'&&hasRare(s,f)) ? 3 : 1;
+}
+function mayaBonusPower(s){ return Math.max(0, mayaPower(s)-1); }
+
 function staffingRatio(s) {
   const req=totalRequired(s);
   if(req===0) return 2.0;
@@ -1916,7 +1949,7 @@ function staffingRatio(s) {
   // OT=1.3人分、ドライバーは介護力に含まない
   // OT実習中は学生指導で充足率低下（性格ペナルティ込み）
   const otInternMod = s.otInternship ? (-0.3 + (s.otInternship.personality?.mod||0)) : 0;
-  let power=(s.staff.caregiver||0)*1.0+(s.staff.nurse||0)*1.5+(s.staff.foreign||0)*foreignMod+(s.staff.ot||0)*1.3+otInternMod;
+  let power=(s.staff.caregiver||0)*1.0+(s.staff.nurse||0)*1.5+(s.staff.foreign||0)*foreignMod+(s.staff.ot||0)*1.3+otInternMod+mayaBonusPower(s);
   // スタッフ成長ボーナス: 中堅(6か月+)=+0.1人分、ベテラン(12か月+)=+0.2人分（累積）
   if(s.hiredStaff) {
     s.hiredStaff.forEach(st=>{
@@ -2019,8 +2052,8 @@ function nextMonth() {
   let nojimaInc = 0;
   const nojimaStaff = (S.hiredStaff||[]).find(st=>st.isNojimaTomohiro);
   if(nojimaStaff){
-    nojimaInc = 150;
-    S.log.unshift('🏅 ノジマ増収ボーナス +150万円');
+    nojimaInc = 150 * rareBoost(S);
+    S.log.unshift(`🏅 ノジマ増収ボーナス +${nojimaInc}万円`);
   }
   const inc    = cInc + otherInc + nojimaInc; // 発生ベース（P&L表示用）
 
@@ -2192,7 +2225,7 @@ function nextMonth() {
     const nearMissRisk = (S.nearMissPenalty||0) * 0.02;
     const doctorMod = ((S.doctorTrust||30)/100)*0.02; // 医師連携が高いと事故リスク低減
     const accProb = Math.min(0.5, (ratio<1 ? 0.03+(1-ratio)*0.5 : 0.01) + healthRiskMod + nearMissRisk - safetyMod - doctorMod)
-      * ((S.hiredStaff||[]).some(st=>st.isNakanishiMisuzu) ? 0.5 : 1);
+      * (hasRare(S,'isNakanishiMisuzu') ? 0.5 / rareBoost(S) : 1);
     if(rng()<accProb){
       L.push('⚠️ 事故が発生しました（対応費-30万・満足度-10・記録スコア-10）');
       S.funds -= 30;
@@ -2499,7 +2532,7 @@ function nextMonth() {
 
   // ハヤミが在籍中は実地指導・法定研修カウントを50%速度にする
   // （月次処理で使うカウンタをここで補正）
-  const hayamiMod = S.hayamiHired ? 0.5 : 1.0;
+  const hayamiMod = hasRare(S,'isHayamiRyohei') ? 0.5 / rareBoost(S) : 1.0;
 
   // 10: 法定研修・年次チェック（12か月ごと）
   // ハヤミ効果：チェック発動タイミングを2倍に延ばす（同じ周期でも半分の速さで溜まる）
@@ -2581,9 +2614,9 @@ function nextMonth() {
   S.doctorTrust = Math.max(0, (S.doctorTrust||30) - 1);
   // ナカニシ みすゞ在籍中の効果
   if((S.hiredStaff||[]).some(st=>st.isNakanishiMisuzu)){
-    S.doctorTrust = Math.min(100, S.doctorTrust + 5);
+    S.doctorTrust = Math.min(100, S.doctorTrust + 5 * rareBoost(S));
     if(S.residents.length>0){
-      S.residents.forEach(r=>r.resSat=cl(r.resSat+3));
+      S.residents.forEach(r=>r.resSat=cl(r.resSat+3 * rareBoost(S)));
       S.resSat = avgResSat(S);
     }
   }
@@ -3439,6 +3472,16 @@ function act(a, id) {
             <span style="font-size:11px;opacity:.6">出現確率 5%（OT求人のみ）</span>`,
         type:'legendary', duration:7000, confetti:true,
       }), 200);
+    } else if(cand.isFujiwaraMaya){
+      S.log.unshift('🌟 藤原 マーヤが入職しました！伝説の仲間が揃うほど力を発揮します');
+      setTimeout(()=>showBigNotice({
+        emoji:'🌟', title:'藤原 マーヤが入職！',
+        sub:`<span style="font-size:13px;font-weight:700;color:#92400e">採用費150万 ／ 月給30万</span><br>
+            他のレアキャラがいると<b style="color:#15803d;font-size:16px">介護力3倍</b>！<br>
+            <span style="font-size:12px;color:#92400e;font-weight:700">4人全員が揃うと爆裂アップ</span><br>
+            <span style="font-size:11px;opacity:.6">出現確率 5%（介護職員の求人のみ）</span>`,
+        type:'legendary', duration:7000, confetti:true,
+      }), 200);
     } else if(cand.isNakanishiMisuzu){
       S.log.unshift('🕊️ ナカニシ みすゞが入職しました！事故の発生確率が半分になり、医師連携と利用者満足度が毎月上がります');
       setTimeout(()=>showBigNotice({
@@ -3467,6 +3510,15 @@ function act(a, id) {
       const names={'caregiver':'介護職員','nurse':'看護職員','ot':'作業療法士','driver':'送迎ドライバー','foreign':'外国人スタッフ'};
       showToast(`✅ ${cand.name}が入職しました`, 'success');
       S.log.unshift(`✅ ${cand.name}（${names[cand.type]}）が入職しました`);
+    }
+    if(RARE_FLAGS.some(f=>cand[f]) && rareComplete(S)){
+      S.log.unshift('💥 伝説の4人が集結！爆裂アップで全員の能力が5倍になりました');
+      setTimeout(()=>showBigNotice({
+        emoji:'💥', title:'爆裂アップ！伝説の4人が集結',
+        sub:`ノジマ: 増収 毎月<b>+750万円</b><br>ハヤミ: 指導・研修のたまる速さ <b>1/10</b><br>
+            みすゞ: 事故確率<b>1/10</b>・医師連携+25・満足度+15<br>マーヤ: 介護力<b>15人分</b>`,
+        type:'legendary', duration:9000, confetti:true,
+      }), 7500);
     }
     S.jobBoard=null;
     S.modal=null;
@@ -4202,7 +4254,7 @@ function fieldTab() {
   const ratio    = staffingRatio(S);
   const reqTotal = totalRequired(S);
   const foreignMod2=(S.foreignStaffMonths||0)>=3?1.0:0.8;
-  const staffPow = (S.staff.caregiver||0)*1.0+(S.staff.nurse||0)*1.5+(S.staff.foreign||0)*foreignMod2;
+  const staffPow = (S.staff.caregiver||0)*1.0+(S.staff.nurse||0)*1.5+(S.staff.foreign||0)*foreignMod2+mayaBonusPower(S);
   const curMonCost = (S.staff.caregiver||0)*STAFF_MONTHLY.caregiver
                    + (S.staff.nurse||0)*STAFF_MONTHLY.nurse
                    + (S.staff.foreign||0)*STAFF_MONTHLY.foreign
@@ -5256,10 +5308,11 @@ function modal() {
       const qPct=Math.round(c.quitRisk*100);
       const pers=c.personality||{};
       const isNM = !!c.isNakanishiMisuzu;
-      const isNT = !!c.isNojimaTomohiro || isNM;
+      const isFM = !!c.isFujiwaraMaya;
+      const isNT = !!c.isNojimaTomohiro || isNM || isFM;
       const canAfford=S.funds>=cost;
       return `<div style="border:${isNT?'2px solid #d97706':'1px solid var(--line)'};border-radius:12px;padding:10px 12px;margin-bottom:8px;${isNT?'background:linear-gradient(135deg,#fffbeb,#fef3c7);':'background:var(--card);'}animation:cardIn .3s ease">
-        ${isNT?`<div style="font-size:12px;font-weight:700;color:#92400e;margin-bottom:4px">🏅 超激レア！伝説の${isNM?'看護師':'作業療法士'}</div>`:''}
+        ${isNT?`<div style="font-size:12px;font-weight:700;color:#92400e;margin-bottom:4px">🏅 超激レア！伝説の${isFM?'介護士':isNM?'看護師':'作業療法士'}</div>`:''}
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
           <div style="flex:1;min-width:0">
             <div style="font-weight:700;font-size:14px">${c.name}</div>
@@ -5277,7 +5330,7 @@ function modal() {
             <div style="font-size:11px;color:var(--sub)">採用費 ${isNT?`<span style="color:#d97706;font-weight:700">${cost}万円（高額）</span>`:cost+'万円'}</div>
           </div>
         </div>
-        ${isNT?`<div style="font-size:11px;color:#92400e;font-weight:700;background:#fef3c7;border-radius:6px;padding:5px 8px;margin:6px 0">${isNM?'在籍中は事故の確率が半分・医師連携+5/月・満足度+3/月！':'在籍中はずっと毎月+150万円の増収ボーナス！'}</div>`:''}
+        ${isNT?`<div style="font-size:11px;color:#92400e;font-weight:700;background:#fef3c7;border-radius:6px;padding:5px 8px;margin:6px 0">${isFM?'他のレアキャラがいると介護力3倍・4人揃うと爆裂アップ！':isNM?'在籍中は事故の確率が半分・医師連携+5/月・満足度+3/月！':'在籍中はずっと毎月+150万円の増収ボーナス！'}</div>`:''}
         <div style="margin-top:6px">
           <button class="btn btn-sm" data-act="hire_candidate" data-id="${c.id}" ${!canAfford?'disabled':''} style="width:100%;font-size:12px${isNT?';background:linear-gradient(135deg,#d97706,#f59e0b);color:#fff':''}">${isNT?'🏅 採用する（伝説）':canAfford?`採用する（-${cost}万円）`:'資金不足'}</button>
         </div>
